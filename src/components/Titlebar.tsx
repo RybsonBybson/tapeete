@@ -1,0 +1,209 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useEffect, useState, type MouseEvent } from "react";
+import { Icon } from "@/components/Doodle";
+import { Logo } from "@/components/Logo";
+import type { MonitorInfo, WallpaperStatus } from "@/lib/types";
+import { cn, statusSummary, targetDisplayName } from "@/lib/utils";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+
+interface TitlebarProps {
+  status: WallpaperStatus;
+  monitors: MonitorInfo[];
+  onOpenSettings: () => void;
+  onOpenAbout: () => void;
+}
+
+function StatusPills({ status, monitors }: { status: WallpaperStatus; monitors: MonitorInfo[] }) {
+  const summary = statusSummary(status);
+  const hasDisplay = Boolean(status.activeId);
+
+  return (
+    <div className="flex items-center gap-2" aria-live="polite">
+      {summary.tone === "live" && (
+        <Badge variant="live" className="h-8 gap-2 px-3 text-xs">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald animate-pulse-dot" />
+          Live
+        </Badge>
+      )}
+      {summary.tone === "paused" && (
+        <Badge variant="paused" className="h-8 gap-2 px-3 text-xs" title={summary.label}>
+          <span className="h-1.5 w-1.5 rounded-full bg-amber" />
+          {summary.label}
+        </Badge>
+      )}
+      {summary.tone === "idle" && (
+        <Badge variant="default" className="h-8 gap-2 px-3 text-xs">
+          <span className="h-1.5 w-1.5 rounded-full bg-ink-faint" />
+          Idle
+        </Badge>
+      )}
+      {hasDisplay && (
+        <Badge
+          variant="default"
+          className="hidden h-8 max-w-[230px] gap-2 px-3 text-xs lg:inline-flex"
+          title={targetDisplayName(status.target, monitors)}
+        >
+          <Icon name="monitor" size={15} className="text-ink-muted" />
+          <span className="truncate">{targetDisplayName(status.target, monitors)}</span>
+        </Badge>
+      )}
+    </div>
+  );
+}
+
+function WindowButton({
+  label,
+  icon,
+  onClick,
+  danger = false,
+}: {
+  label: string;
+  icon: string;
+  onClick: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={cn(
+        "flex h-8 w-9 items-center justify-center rounded-lg text-ink-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-cobalt/70",
+        danger && "hover:bg-coral hover:text-[#1E0B08]"
+      )}
+    >
+      <Icon name={icon} size={17} strokeWidth={3.2} />
+    </button>
+  );
+}
+
+export function Titlebar({ status, monitors, onOpenSettings, onOpenAbout }: TitlebarProps) {
+  const [maximized, setMaximized] = useState(false);
+
+  useEffect(() => {
+    let win: ReturnType<typeof getCurrentWindow>;
+    try {
+      win = getCurrentWindow();
+    } catch {
+      // Plain browser preview (vite without Tauri) - no native window bridge.
+      return;
+    }
+    let alive = true;
+    let unlisten: (() => void) | undefined;
+
+    const sync = async () => {
+      try {
+        const value = await win.isMaximized();
+        if (alive) setMaximized(value);
+      } catch {
+        // ignore
+      }
+    };
+
+    void sync();
+    win
+      .onResized(() => {
+        void sync();
+      })
+      .then((fn) => {
+        if (alive) unlisten = fn;
+        else fn();
+      })
+      .catch(() => {});
+
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
+  }, []);
+
+  const withWindow = (action: (win: ReturnType<typeof getCurrentWindow>) => Promise<unknown>) => {
+    try {
+      void action(getCurrentWindow()).catch(() => {});
+    } catch {
+      // Not running inside Tauri.
+    }
+  };
+  const minimize = () => withWindow((win) => win.minimize());
+  const toggleMaximize = () => withWindow((win) => win.toggleMaximize());
+  const closeToTray = () => {
+    // The Rust side intercepts CloseRequested, hides the window to the tray
+    // and keeps the native wallpaper running.
+    withWindow((win) => win.close());
+  };
+  const onHeaderDoubleClick = (event: MouseEvent<HTMLElement>) => {
+    if ((event.target as HTMLElement).hasAttribute("data-tauri-drag-region")) {
+      toggleMaximize();
+    }
+  };
+
+  return (
+    <header
+      data-tauri-drag-region
+      onDoubleClick={onHeaderDoubleClick}
+      className="relative z-30 flex h-16 shrink-0 items-center gap-3 border-b border-border bg-base pl-5 pr-2.5"
+    >
+      <div className="flex min-w-0 items-center gap-3" data-tauri-drag-region>
+        <div
+          data-tauri-drag-region
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cobalt text-white"
+        >
+          <Logo className="h-[18px] w-auto" />
+        </div>
+        <div className="min-w-0" data-tauri-drag-region>
+          <div
+            data-tauri-drag-region
+            className="truncate text-sm font-semibold tracking-tight text-ink"
+          >
+            MP4 Wallpaper Engine
+          </div>
+          <div
+            data-tauri-drag-region
+            className="hidden truncate text-[11px] text-ink-faint lg:block"
+          >
+            Live video behind your desktop icons
+          </div>
+        </div>
+      </div>
+
+      <div className="h-full min-w-4 flex-1" data-tauri-drag-region />
+
+      <div className="flex items-center gap-2">
+        <StatusPills status={status} monitors={monitors} />
+        <Button
+          variant="secondary"
+          size="sm"
+          className="h-8 px-3.5"
+          onClick={onOpenSettings}
+          title="Open settings"
+        >
+          <Icon name="gear" size={16} />
+          Settings
+        </Button>
+        <button
+          type="button"
+          aria-label="About MP4 Wallpaper Engine"
+          title="About"
+          onClick={onOpenAbout}
+          className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-cobalt/70"
+        >
+          <Icon name="info" size={17} />
+        </button>
+      </div>
+
+      <div className="mx-1 h-6 w-px bg-border" />
+
+      <div className="flex items-center gap-0.5">
+        <WindowButton label="Minimize" icon="minimize" onClick={minimize} />
+        <WindowButton
+          label={maximized ? "Restore" : "Maximize"}
+          icon={maximized ? "restore" : "maximize"}
+          onClick={toggleMaximize}
+        />
+        <WindowButton label="Close to tray" icon="x" onClick={closeToTray} danger />
+      </div>
+    </header>
+  );
+}

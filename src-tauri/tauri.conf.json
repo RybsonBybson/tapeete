@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "tapeete",
+  "productName": "MP4 Wallpaper Engine",
   "version": "0.1.0",
-  "identifier": "com.user.tapeete",
+  "identifier": "com.tapeete.wallpaper",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,24 +12,46 @@
   "app": {
     "windows": [
       {
-        "title": "tapeete",
-        "width": 800,
-        "height": 600
+        "label": "main",
+        "title": "MP4 Wallpaper Engine",
+        "width": 1180,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 680,
+        "center": true,
+        "resizable": true,
+        "visible": false,
+        "decorations": false,
+        "shadow": true,
+        "backgroundColor": "#0B0D12"
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["$APPDATA/**"]
+      }
     }
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis"],
+    "category": "Utility",
+    "shortDescription": "Lightweight live MP4 wallpaper engine for Windows",
+    "longDescription": "MP4 Wallpaper Engine plays your own .mp4 videos as a live desktop wallpaper behind the Windows icons, using the native Media Foundation pipeline with no ffmpeg sidecar.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English"]
+      }
+    }
   }
 }

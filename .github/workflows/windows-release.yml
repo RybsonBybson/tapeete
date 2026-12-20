@@ -1,0 +1,150 @@
+name: Windows Nightly Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build NSIS installer and publish release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Setup Rust (stable, MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust / Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+
+      - name: Verify images assets
+        shell: pwsh
+        run: |
+          $required = @(
+            'images/logo.svg',
+            'images/tapeete.png',
+            'images/icon.png',
+            'images/32x32.png',
+            'images/128x128.png',
+            'images/128x128@2x.png',
+            'images/256x256.png',
+            'images/512x512.png',
+            'images/1024x1024.png'
+          )
+          $missing = $required | Where-Object { -not (Test-Path $_) }
+          if ($missing.Count -gt 0) {
+            Write-Error "Missing required image assets: $($missing -join ', ')"
+            exit 1
+          }
+          Write-Host "images/ verified ($($required.Count) files):"
+          Get-ChildItem images | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Prepare ffmpeg sidecar if used (not required)
+        shell: pwsh
+        run: |
+          # First-frame extraction and playback are handled natively by Windows
+          # Media Foundation (src-tauri/src/thumbnail.rs and wallpaper.rs), so the
+          # app ships with no ffmpeg sidecar. If a sidecar is ever added under
+          # src-tauri/binaries/, verify it here before bundling.
+          foreach ($f in @('src-tauri/src/thumbnail.rs', 'src-tauri/src/wallpaper.rs', 'src-tauri/src/desktop.rs')) {
+            if (-not (Test-Path $f)) {
+              Write-Error "Missing native media module: $f"
+              exit 1
+            }
+          }
+          if (Test-Path 'src-tauri/binaries') {
+            Write-Host 'src-tauri/binaries found - sidecar will be bundled.'
+            Get-ChildItem 'src-tauri/binaries' | Select-Object Name, Length | Format-Table -AutoSize
+          } else {
+            Write-Host 'No ffmpeg sidecar required: using native Windows Media Foundation.'
+          }
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check and build frontend
+        run: pnpm build
+
+      - name: Build Tauri app (NSIS .exe installer)
+        run: pnpm run tauri -- build --bundles nsis
+
+      - name: Collect installer and checksum
+        shell: pwsh
+        run: |
+          $installers = Get-ChildItem -Path 'src-tauri/target/release/bundle/nsis' -Filter '*.exe' -ErrorAction SilentlyContinue
+          if (-not $installers) {
+            Write-Error 'No NSIS installer was produced under src-tauri/target/release/bundle/nsis'
+            exit 1
+          }
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          $installer = $installers | Sort-Object Length -Descending | Select-Object -First 1
+          Copy-Item $installer.FullName "release/$($installer.Name)"
+          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($installer.Name)" | Out-File -FilePath "release/$($installer.Name).sha256" -Encoding ascii
+          Get-ChildItem release | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Publish GitHub Release (nightly-${{ github.sha }})
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly-${{ github.sha }}
+          name: MP4 Wallpaper Engine nightly (${{ github.sha }})
+          prerelease: true
+          draft: false
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          body: |
+            Automated Windows build of **MP4 Wallpaper Engine** from commit `${{ github.sha }}`.
+
+            ### Assets
+            - NSIS installer `*.exe` - current-user install, no admin required
+            - Matching `*.sha256` checksum next to the installer
+
+            ### What is inside
+            - Native Windows Media Foundation playback behind desktop icons (WorkerW)
+            - First-frame MP4 to JPEG preview via Media Foundation SourceReader
+            - Tray icon, autostart, fullscreen / lock / display-off / battery auto-pause
+            - No ffmpeg sidecar, no telemetry, fully offline
+
+            Built from `${{ github.ref_name }}` at `${{ github.sha }}`.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Move latest-windows tag to this commit
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f latest-windows ${{ github.sha }}
+          git push -f origin refs/tags/latest-windows
