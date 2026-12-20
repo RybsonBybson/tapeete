@@ -9,10 +9,10 @@ const badgeVariants = cva(
       variant: {
         default: "border-border bg-surface-2 text-ink-muted",
         outline: "border-border bg-transparent text-ink-muted",
-        cobalt: "border-cobalt/30 bg-cobalt-soft text-[#AFC0FF]",
-        live: "border-emerald/30 bg-emerald-soft text-[#5FE3B9]",
-        paused: "border-amber/30 bg-amber-soft text-[#FFC46B]",
-        danger: "border-coral/30 bg-coral-soft text-[#FFA69B]",
+        cobalt: "border-cobalt/30 bg-cobalt-soft text-cobalt-light",
+        live: "border-emerald/30 bg-emerald-soft text-emerald-light",
+        paused: "border-amber/30 bg-amber-soft text-amber-light",
+        danger: "border-coral/30 bg-coral-soft text-coral-light",
       },
     },
     defaultVariants: {

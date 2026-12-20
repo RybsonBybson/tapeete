@@ -3,9 +3,9 @@ import { Icon } from "@/components/Doodle";
 export function DropOverlay({ visible }: { visible: boolean }) {
   if (!visible) return null;
   return (
-    <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-[#0B0D12]/95 p-8 animate-fade-in">
-      <div className="flex w-full max-w-lg flex-col items-center rounded-3xl border-2 border-dashed border-cobalt bg-surface px-8 py-12 text-center shadow-float">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-cobalt-soft text-[#9FB2FF]">
+    <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-base/95 p-8 animate-fade-in">
+      <div className="sketch flex w-full max-w-lg flex-col items-center border-2 border-dashed border-cobalt bg-surface px-8 py-12 text-center shadow-float">
+        <div className="sketch-sm flex h-16 w-16 -rotate-2 items-center justify-center bg-cobalt-soft text-cobalt-light">
           <Icon name="file-plus" size={32} />
         </div>
         <h2 className="mt-6 text-2xl font-semibold tracking-tight text-ink">

@@ -10,12 +10,12 @@ export const buttonVariants = cva(
       variant: {
         primary: "bg-cobalt text-white hover:bg-cobalt-hover active:bg-cobalt-press",
         secondary:
-          "border border-border bg-surface-2 text-ink hover:border-[#2E3547] hover:bg-surface-3 active:bg-[#262B3A]",
+          "border border-border bg-surface-2 text-ink hover:border-border-strong hover:bg-surface-3 active:bg-surface-3",
         outline:
-          "border border-border bg-transparent text-ink hover:border-[#2E3547] hover:bg-surface-2",
+          "border border-border bg-transparent text-ink hover:border-border-strong hover:bg-surface-2",
         ghost: "text-ink-muted hover:bg-surface-2 hover:text-ink",
-        danger: "bg-coral text-[#1E0B08] hover:bg-coral-hover active:bg-[#F0685A]",
-        success: "bg-emerald text-[#03150F] hover:bg-emerald-hover active:bg-[#0EA372]",
+        danger: "bg-coral text-white hover:bg-coral-hover active:bg-coral-press",
+        success: "bg-emerald text-white hover:bg-emerald-hover active:bg-emerald-press",
       },
       size: {
         sm: "h-8 px-3.5 text-xs",

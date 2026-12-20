@@ -5,25 +5,38 @@ import { Button } from "@/components/ui/button";
 interface HeroProps {
   importing: boolean;
   onImport: () => void;
-  onOpenSettings: () => void;
 }
 
-export function Hero({ importing, onImport, onOpenSettings }: HeroProps) {
+export function Hero({ importing, onImport }: HeroProps) {
   return (
     <section className="flex flex-col items-center pt-6 text-center">
       <Badge variant="cobalt" className="gap-2 px-3 py-1.5 text-[11px] uppercase tracking-[0.16em]">
-        <Icon name="bolt" size={14} />
-        MP4 only · Native playback
+        <Icon name="videocam" size={14} />
+        MP4 only · native playback
       </Badge>
 
       <h1 className="mt-7 max-w-3xl text-balance text-5xl font-bold leading-[1.06] tracking-tight text-ink sm:text-6xl">
-        Bring your desktop <span className="text-cobalt">to life.</span>
+        Bring your desktop{" "}
+        <span className="relative inline-block font-display font-normal text-cobalt">
+          to life.
+          <svg
+            viewBox="0 0 200 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={4}
+            strokeLinecap="round"
+            aria-hidden="true"
+            focusable="false"
+            className="absolute -bottom-3 left-0 h-3 w-full text-amber"
+          >
+            <path d="M 5 10 C 30 3, 57 12, 86 7 C 116 2, 141 11, 195 5" />
+          </svg>
+        </span>
       </h1>
 
-      <p className="mt-6 max-w-xl text-pretty text-base leading-relaxed text-ink-muted">
-        Drop in an .mp4 and it loops right behind your desktop icons — icons, taskbar and
-        windows stay fully usable. Your first frame becomes the wallpaper instantly, then
-        playback starts.
+      <p className="mt-7 max-w-lg text-pretty text-base leading-relaxed text-ink-muted">
+        Drop in an .mp4 and it loops behind your desktop icons. The first frame becomes your
+        wallpaper instantly, then playback starts.
       </p>
 
       <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
@@ -34,10 +47,6 @@ export function Hero({ importing, onImport, onOpenSettings }: HeroProps) {
             className={importing ? "animate-spin" : undefined}
           />
           {importing ? "Importing…" : "Import MP4"}
-        </Button>
-        <Button variant="secondary" size="lg" onClick={onOpenSettings}>
-          <Icon name="gear" size={20} />
-          Settings
         </Button>
       </div>
 

@@ -32,7 +32,7 @@
   }
 
   ::selection {
-    background-color: #5b7cfa;
+    background-color: #4276c4;
     color: #ffffff;
   }
 
@@ -46,9 +46,18 @@
 }
 
 @layer utilities {
+  /* Slightly uneven corners give cards the same hand-drawn feel as the icons. */
+  .sketch {
+    border-radius: 26px 22px 28px 24px / 24px 28px 22px 26px;
+  }
+
+  .sketch-sm {
+    border-radius: 14px 12px 15px 13px / 13px 15px 12px 14px;
+  }
+
   .scroll-slim {
     scrollbar-width: thin;
-    scrollbar-color: #2c3242 transparent;
+    scrollbar-color: #343841 transparent;
   }
 
   .scroll-slim::-webkit-scrollbar {
@@ -61,14 +70,14 @@
   }
 
   .scroll-slim::-webkit-scrollbar-thumb {
-    background-color: #2c3242;
+    background-color: #343841;
     border: 3px solid transparent;
     background-clip: content-box;
     border-radius: 999px;
   }
 
   .scroll-slim::-webkit-scrollbar-thumb:hover {
-    background-color: #3a4257;
+    background-color: #464b58;
   }
 
   .window-drag {

@@ -18,7 +18,8 @@ Lekki silnik tapet wideo dla Windows zbudowany w **Tauri v2** (Rust + React + Ty
 - **Autostart i start ukryty** — przez `tauri-plugin-autostart` (wpis w rejestrze Windows) oraz opcję „Start minimized to tray”.
 - **Jeden egzemplarz aplikacji** — `tauri-plugin-single-instance`.
 - **Zero bloatu** — biblioteka w UI używa wyłącznie statycznych miniatur `preview.jpg` (`loading="lazy"`, `decoding="async"`), nigdy znacznika `<video>`.
-- **Wygląd** — płaskie, jednolite kolory (bez gradientów), ciemna baza `#0B0D12`, powierzchnie `#161922`, obramowania `#232836`, kobalt `#5B7CFA`, szmaragd `#10B981`, koral `#FF7A6B`, bursztyn `#F5A524`; ikony **OreoUI Doodle Icons** (MIT) + kilka własnych stroke'ów w tym samym stylu (pause, battery, volume, volume-x, restore).
+- **Wygląd** — odręczny styl spójny z logo `images/tapeete.png` (monitor narysowany grubą kreską), płaskie kolory bez gradientów: baza `#0F1013`, powierzchnie `#17181D`, obramowania `#2A2C34`, kobalt `#4276C4`, zieleń `#289443`, magenta `#B5348E`, rdza `#C45C43`; logo odwzorowane inline w `Logo.tsx` (dziedziczy `currentColor`), ikony **OreoUI Doodle Icons** (MIT) + kilka własnych stroke'ów w tym samym stylu (pause, battery, volume, volume-x, restore).
+- **Minimalistyczne ustawienia** — cztery zwarte sekcje (Playback, Display, Auto-pause, Startup): krótkie etykiety, przełączniki i pigułki zamiast rozbudowanych opisów; wszystko zapisuje się natychmiast.
 
 ---
 
@@ -72,9 +73,9 @@ tapeete/
 ├─ .github/
 │  └─ workflows/
 │     └─ windows-release.yml        # CI: build NSIS + GitHub Release (nightly-<sha> + latest-windows)
-├─ images/                          # logo.svg + assety PNG (weryfikowane w CI)
+├─ images/                          # logo PNG (odręczny monitor) + ikony aplikacji, weryfikowane w CI
 ├─ public/
-│  └─ logo.svg                      # favicon (kobaltowy kafelek + logo)
+│  └─ logo.svg                      # favicon (kobaltowy kafelek + odręczny monitor)
 ├─ src/
 │  ├─ App.tsx                       # stan, import, drag&drop, zdarzenia, dialogi
 │  ├─ main.tsx
@@ -163,11 +164,15 @@ npm run build
 
 # 5. Produkcyjny build aplikacji + instalator NSIS (.exe, per-user)
 npm run tauri build -- --bundles nsis
+# pnpm: pnpm tauri build --bundles nsis
+# (nie używaj `pnpm run tauri -- build ...` — pnpm przekazuje `--` dosłownie do CLI)
 
 # 6. Szybka kontrola kompilacji Rust
 cd src-tauri
 cargo check
 ```
+
+Odpowiedniki pnpm dla kroków 2–4: `pnpm dev`, `pnpm tauri dev`, `pnpm build`.
 
 Wynik builda NSIS:
 
@@ -228,5 +233,5 @@ Krótka lista rzeczy do sprawdzenia po `npm run tauri dev` / na zainstalowanym `
 ## Licencje i podziękowania
 
 - Ikony: [OreoUI Doodle Icons](https://doodle.oreoui.com) (MIT) — pakiet `@oreo-design/doodle-icons`; brakujące w darmowym secie glify (pause, battery, volume, volume-x, restore) dorysowane w `src/components/Doodle.tsx`.
-- Logo: `images/logo.svg`.
+- Logo: `images/tapeete.png` — odręczny monitor; wektorowa wersja inline w `src/components/Logo.tsx` i favicon `public/logo.svg`.
 - Stack: Tauri v2, React 19, TypeScript, Vite, Tailwind CSS 3.4, Radix UI, shadcn/ui, Sonner, Rust, windows-rs 0.62.

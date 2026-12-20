@@ -5,7 +5,6 @@ import { Logo } from "@/components/Logo";
 import type { MonitorInfo, WallpaperStatus } from "@/lib/types";
 import { cn, statusSummary, targetDisplayName } from "@/lib/utils";
 import { Badge } from "./ui/badge";
-import { Button } from "./ui/button";
 
 interface TitlebarProps {
   status: WallpaperStatus;
@@ -71,7 +70,7 @@ function WindowButton({
       onClick={onClick}
       className={cn(
         "flex h-8 w-9 items-center justify-center rounded-lg text-ink-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-cobalt/70",
-        danger && "hover:bg-coral hover:text-[#1E0B08]"
+        danger && "hover:bg-coral hover:text-white"
       )}
     >
       <Icon name={icon} size={17} strokeWidth={3.2} />
@@ -148,9 +147,9 @@ export function Titlebar({ status, monitors, onOpenSettings, onOpenAbout }: Titl
       <div className="flex min-w-0 items-center gap-3" data-tauri-drag-region>
         <div
           data-tauri-drag-region
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cobalt text-white"
+          className="sketch-sm flex h-9 w-9 shrink-0 -rotate-2 items-center justify-center bg-cobalt text-white"
         >
-          <Logo className="h-[18px] w-auto" />
+          <Logo className="h-6 w-6" />
         </div>
         <div className="min-w-0" data-tauri-drag-region>
           <div
@@ -172,16 +171,15 @@ export function Titlebar({ status, monitors, onOpenSettings, onOpenAbout }: Titl
 
       <div className="flex items-center gap-2">
         <StatusPills status={status} monitors={monitors} />
-        <Button
-          variant="secondary"
-          size="sm"
-          className="h-8 px-3.5"
+        <button
+          type="button"
+          aria-label="Open settings"
+          title="Settings"
           onClick={onOpenSettings}
-          title="Open settings"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-cobalt/70"
         >
-          <Icon name="gear" size={16} />
-          Settings
-        </Button>
+          <Icon name="gear" size={17} />
+        </button>
         <button
           type="button"
           aria-label="About MP4 Wallpaper Engine"

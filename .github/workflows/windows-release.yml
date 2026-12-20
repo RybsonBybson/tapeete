@@ -50,10 +50,10 @@ jobs:
         shell: pwsh
         run: |
           $required = @(
-            'images/logo.svg',
             'images/tapeete.png',
             'images/icon.png',
             'images/32x32.png',
+            'images/32x32@2x.png',
             'images/128x128.png',
             'images/128x128@2x.png',
             'images/256x256.png',
@@ -95,7 +95,7 @@ jobs:
         run: pnpm build
 
       - name: Build Tauri app (NSIS .exe installer)
-        run: pnpm run tauri -- build --bundles nsis
+        run: pnpm tauri build --bundles nsis
 
       - name: Collect installer and checksum
         shell: pwsh

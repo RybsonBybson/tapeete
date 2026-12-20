@@ -52,7 +52,7 @@ function NowLivePanel({
       : null;
 
   return (
-    <section className="rounded-3xl border border-border bg-surface p-5 shadow-card sm:p-6">
+    <section className="sketch border border-border bg-surface p-5 shadow-card sm:p-6">
       <div className="flex flex-col gap-5 lg:flex-row lg:items-center">
         <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-2xl border border-border bg-surface-2 lg:w-60">
           <img
@@ -64,13 +64,13 @@ function NowLivePanel({
           />
           <div className="absolute left-3 top-3">
             {summary.tone === "live" && (
-              <Badge variant="live" className="h-6 gap-1.5 bg-[#0C2B22] px-2.5">
+              <Badge variant="live" className="h-6 gap-1.5 px-2.5">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald animate-pulse-dot" />
                 Live
               </Badge>
             )}
             {summary.tone === "paused" && (
-              <Badge variant="paused" className="h-6 gap-1.5 bg-[#2E230E] px-2.5">
+              <Badge variant="paused" className="h-6 gap-1.5 px-2.5">
                 <span className="h-1.5 w-1.5 rounded-full bg-amber" />
                 Paused
               </Badge>
@@ -87,7 +87,10 @@ function NowLivePanel({
               · {summary.label}
             </span>
           </div>
-          <h2 className="mt-1.5 truncate text-xl font-semibold tracking-tight text-ink" title={item.title}>
+          <h2
+            className="mt-1.5 truncate text-xl font-semibold tracking-tight text-ink"
+            title={item.title}
+          >
             {item.title}
           </h2>
           <p className="mt-1.5 text-sm text-ink-muted">
@@ -100,16 +103,27 @@ function NowLivePanel({
             {formatBytes(item.sizeBytes)}
           </p>
           {autoText && (
-            <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-amber/30 bg-amber-soft px-2.5 py-1 text-[11px] font-medium text-[#FFC46B]">
+            <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-amber/30 bg-amber-soft px-2.5 py-1 text-[11px] font-medium text-amber-light">
               <Icon name="shield-check" size={13} />
-              Auto-pause active: {autoText}
+              Auto-pause: {autoText}
             </p>
           )}
-          {status.startedAt && (
-            <p className="mt-2 text-xs text-ink-faint">Started {formatClock(status.startedAt)}</p>
-          )}
 
-          <div className="mt-5 flex flex-wrap gap-2">
+          <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-ink-faint">
+            <span className="inline-flex items-center gap-1.5">
+              <Icon name="monitor" size={13} className="text-cobalt" />
+              <span className="truncate" title={targetDisplayName(status.target, monitors)}>
+                {targetDisplayName(status.target, monitors)}
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Icon name="gauge" size={13} className="text-emerald" />
+              {config.fps} FPS preference
+            </span>
+            {status.startedAt && <span>Started {formatClock(status.startedAt)}</span>}
+          </p>
+
+          <div className="mt-4 flex flex-wrap gap-2">
             <Button
               variant={status.userPaused ? "success" : "secondary"}
               size="sm"
@@ -123,29 +137,6 @@ function NowLivePanel({
               <Icon name="ban" size={16} />
               Stop
             </Button>
-          </div>
-        </div>
-
-        <div className="grid shrink-0 grid-cols-2 gap-3 lg:w-56 lg:grid-cols-1">
-          <div className="rounded-2xl border border-border bg-[#12151D] px-4 py-3">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-faint">
-              Output
-            </div>
-            <div className="mt-1.5 flex items-center gap-2 text-sm font-semibold text-ink">
-              <Icon name="monitor" size={16} className="text-cobalt" />
-              <span className="truncate" title={targetDisplayName(status.target, monitors)}>
-                {targetDisplayName(status.target, monitors)}
-              </span>
-            </div>
-          </div>
-          <div className="rounded-2xl border border-border bg-[#12151D] px-4 py-3">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-faint">
-              Target rate
-            </div>
-            <div className="mt-1.5 flex items-center gap-2 text-sm font-semibold text-ink">
-              <Icon name="gauge" size={16} className="text-emerald" />
-              {config.fps} FPS preference
-            </div>
           </div>
         </div>
       </div>
@@ -181,8 +172,7 @@ export function LibraryGrid({
             </Badge>
           </div>
           <p className="mt-2 text-sm text-ink-muted">
-            Pick any tile to send it live behind your desktop icons. Thumbnails stay static to
-            keep memory low.
+            Pick a tile to send it live. Static previews keep memory low.
           </p>
         </div>
 
@@ -233,7 +223,7 @@ export function LibraryGrid({
 
       <p className="flex items-center justify-center gap-2 pt-1 text-center text-xs text-ink-faint">
         <Icon name="shield-check" size={14} />
-        Videos are copied to your local AppData library folder and never leave this PC.
+        Copied to your local AppData library. Nothing leaves this PC.
       </p>
     </div>
   );

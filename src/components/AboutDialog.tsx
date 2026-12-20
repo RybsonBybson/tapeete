@@ -18,11 +18,27 @@ interface AboutDialogProps {
   appInfo: AppInfo | null;
 }
 
-const FACTS: { icon: string; text: string }[] = [
-  { icon: "monitor", text: "Plays your .mp4 files right behind Windows desktop icons." },
-  { icon: "bolt", text: "Native Media Foundation playback and frame grab — no ffmpeg sidecar." },
-  { icon: "shield-check", text: "100% offline. Zero telemetry, zero network calls." },
-  { icon: "image", text: "Icons by OreoUI Doodle Icons (MIT), with matching custom strokes." },
+const FACTS: { icon: string; tint: string; text: string }[] = [
+  {
+    icon: "monitor",
+    tint: "bg-cobalt-soft text-cobalt-light",
+    text: "Plays your .mp4 files right behind Windows desktop icons.",
+  },
+  {
+    icon: "bolt",
+    tint: "bg-emerald-soft text-emerald-light",
+    text: "Native Media Foundation playback and frame grab — no ffmpeg sidecar.",
+  },
+  {
+    icon: "shield-check",
+    tint: "bg-coral-soft text-coral-light",
+    text: "100% offline. Zero telemetry, zero network calls.",
+  },
+  {
+    icon: "image",
+    tint: "bg-amber-soft text-amber-light",
+    text: "Hand-drawn icons by OreoUI Doodle Icons (MIT) with matching custom strokes.",
+  },
 ];
 
 export function AboutDialog({ open, onOpenChange, appInfo }: AboutDialogProps) {
@@ -30,8 +46,8 @@ export function AboutDialog({ open, onOpenChange, appInfo }: AboutDialogProps) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <div className="flex flex-col items-center text-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-[22px] bg-cobalt text-white">
-            <Logo className="h-8 w-auto" />
+          <div className="sketch flex h-16 w-16 -rotate-2 items-center justify-center bg-cobalt text-white">
+            <Logo className="h-10 w-10" />
           </div>
           <DialogHeader className="mt-4 items-center gap-1">
             <DialogTitle className="text-xl">MP4 Wallpaper Engine</DialogTitle>
@@ -42,14 +58,18 @@ export function AboutDialog({ open, onOpenChange, appInfo }: AboutDialogProps) {
         </div>
 
         <DialogDescription className="text-center">
-          A feather-light live wallpaper host for Windows that turns your own MP4 videos
-          into the desktop background.
+          A tiny live wallpaper host that turns your own MP4 videos into the desktop background.
         </DialogDescription>
 
-        <div className="space-y-2 rounded-2xl border border-border bg-[#12151D] p-4">
+        <div className="space-y-2 rounded-2xl border border-border bg-sunken p-4">
           {FACTS.map((fact) => (
-            <div key={fact.text} className="flex items-center gap-3 text-sm leading-snug text-ink-muted">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-[#9FB2FF]">
+            <div
+              key={fact.text}
+              className="flex items-center gap-3 text-sm leading-snug text-ink-muted"
+            >
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${fact.tint}`}
+              >
                 <Icon name={fact.icon} size={17} />
               </span>
               <span>{fact.text}</span>
@@ -58,7 +78,7 @@ export function AboutDialog({ open, onOpenChange, appInfo }: AboutDialogProps) {
         </div>
 
         {appInfo && (
-          <div className="rounded-2xl border border-border bg-[#12151D] px-4 py-3 text-[11px] leading-relaxed text-ink-faint">
+          <div className="rounded-2xl border border-border bg-sunken px-4 py-3 text-[11px] leading-relaxed text-ink-faint">
             <div className="font-semibold text-ink-muted">Library folder</div>
             <div className="mt-0.5 break-all font-mono">{appInfo.libraryDir}</div>
           </div>

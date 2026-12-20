@@ -9,7 +9,7 @@ export function Footer({ version }: { version: string }) {
         <span className="hidden sm:inline">MP4 Wallpaper Engine</span>
       </div>
       <div className="flex items-center gap-2">
-        <Icon name="shield-check" size={15} />
+        <Icon name="shield-check" size={15} className="text-emerald" />
         <span>Offline • Zero telemetry</span>
       </div>
     </footer>

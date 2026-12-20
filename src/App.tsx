@@ -411,8 +411,8 @@ export default function App() {
         <div className="mx-auto w-full max-w-5xl px-8 py-10">
           {!ready ? (
             <div className="flex min-h-[52vh] flex-col items-center justify-center gap-5 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-cobalt text-white">
-                <Logo className="h-7 w-auto" />
+              <div className="sketch flex h-14 w-14 -rotate-2 items-center justify-center bg-cobalt text-white">
+                <Logo className="h-9 w-9" />
               </div>
               <div>
                 <div className="text-sm font-semibold text-ink">
@@ -425,11 +425,7 @@ export default function App() {
             </div>
           ) : library.length === 0 ? (
             <div className="space-y-12">
-              <Hero
-                importing={importing}
-                onImport={handleImportClick}
-                onOpenSettings={() => setSettingsOpen(true)}
-              />
+              <Hero importing={importing} onImport={handleImportClick} />
               <FeatureCards />
             </div>
           ) : (
