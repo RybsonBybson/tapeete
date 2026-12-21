@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use windows::core::{BOOL, w, PCWSTR};
 use windows::Win32::Foundation::{
-    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, WPARAM,
+    COLORREF, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, WPARAM,
 };
 use windows::Win32::Media::MediaFoundation::{
     IMFPMediaItem, IMFPMediaPlayer, IMFPMediaPlayerCallback, MFP_POSITIONTYPE_100NS,
@@ -25,6 +25,27 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 const WALLPAPER_CLASS: PCWSTR = w!("TapeeteWallpaperEngineHost");
 const WM_SPAWN_WORKER: u32 = 0x052C;
+
+/// Where the wallpaper windows have to live in the desktop shell hierarchy.
+///
+/// Classic Windows 10 / early Windows 11: `SHELLDLL_DefView` (icons) lives in
+/// a top-level `WorkerW`, and a second top-level `WorkerW` sits behind it. We
+/// parent our host windows to that second `WorkerW`.
+///
+/// Windows 11 24H2+ (build 26100+): `SHELLDLL_DefView` stays inside `Progman`
+/// (as a layered child) and `Progman` is created with WS_EX_NOREDIRECTIONBITMAP.
+/// A host must be a **layered** child of `Progman`, z-ordered directly below
+/// `SHELLDLL_DefView` and above the child `WorkerW` (see Microsoft's guidance
+/// quoted in lively-community/lively#2074).
+#[derive(Clone)]
+struct WallpaperHost {
+    parent: HWND,
+    /// `SHELLDLL_DefView` in the modern (24H2+) layout; insert directly below it.
+    defview: Option<HWND>,
+    /// Child `WorkerW` of `Progman` in the modern layout; keep it below our host.
+    workerw: Option<HWND>,
+    modern: bool,
+}
 
 pub enum WallpaperCommand {
     Apply {
@@ -198,7 +219,7 @@ struct Active {
     id: String,
     path: PathBuf,
     target: String,
-    parent: HWND,
+    host: WallpaperHost,
     surfaces: Vec<Surface>,
 }
 
@@ -347,12 +368,12 @@ impl Engine {
         }
         self.register_class()?;
 
-        let mut parent = unsafe { find_wallpaper_parent() };
-        if parent.is_none() {
+        let mut host = unsafe { find_wallpaper_parent(true) };
+        if host.is_none() {
             thread::sleep(Duration::from_millis(350));
-            parent = unsafe { find_wallpaper_parent() };
+            host = unsafe { find_wallpaper_parent(true) };
         }
-        let Some(parent) = parent else {
+        let Some(host) = host else {
             let msg = "Could not locate the Windows desktop layer (Progman/WorkerW)".to_string();
             self.set_error(&msg);
             return Err(msg);
@@ -361,7 +382,7 @@ impl Engine {
         let mut surfaces: Vec<Surface> = Vec::new();
         let mut last_err: Option<String> = None;
         for mon in &selected {
-            match unsafe { create_surface(mon, parent, path, self.muted, self.volume) } {
+            match unsafe { create_surface(mon, &host, path, self.muted, self.volume) } {
                 Ok(surface) => surfaces.push(surface),
                 Err(err) => last_err = Some(err),
             }
@@ -379,7 +400,7 @@ impl Engine {
             id: id.to_string(),
             path: path.to_path_buf(),
             target: target.to_string(),
-            parent,
+            host,
             surfaces,
         });
         if let Ok(mut s) = self.status.lock() {
@@ -476,12 +497,31 @@ impl Engine {
         let Some(active) = &self.active else {
             return;
         };
-        let parent_ok = unsafe { IsWindow(Some(active.parent)).as_bool() };
-        let mut needs_attach = !parent_ok;
+        let host_alive = unsafe {
+            IsWindow(Some(active.host.parent)).as_bool()
+                && active
+                    .host
+                    .defview
+                    .map(|h| IsWindow(Some(h)).as_bool())
+                    .unwrap_or(true)
+                && active
+                    .host
+                    .workerw
+                    .map(|h| IsWindow(Some(h)).as_bool())
+                    .unwrap_or(true)
+                && active
+                    .surfaces
+                    .iter()
+                    .all(|s| IsWindow(Some(s.hwnd)).as_bool())
+        };
+        let mut needs_attach = !host_alive;
         if !needs_attach {
             for surface in &active.surfaces {
                 let current = unsafe { GetParent(surface.hwnd).ok() };
-                if current.map(|p| p != active.parent).unwrap_or(true) {
+                let reparented = current.map(|p| p != active.host.parent).unwrap_or(true);
+                let z_bad = active.host.modern
+                    && !unsafe { modern_z_order_ok(surface.hwnd, &active.host) };
+                if reparented || z_bad {
                     needs_attach = true;
                     break;
                 }
@@ -490,19 +530,28 @@ impl Engine {
         if !needs_attach {
             return;
         }
-        let Some(new_parent) = (unsafe { find_wallpaper_parent() }) else {
+        let Some(new_host) = (unsafe { find_wallpaper_parent(false) }) else {
             return;
         };
+        if !host_alive {
+            // Explorer recreated Progman/WorkerW (e.g. explorer.exe restart), which
+            // also destroyed our old child windows: rebuild the whole wallpaper.
+            let id = active.id.clone();
+            let path = active.path.clone();
+            let target = active.target.clone();
+            let _ = self.start_wallpaper(&id, &path, &target);
+            return;
+        }
         let all = monitors::enumerate();
         if let Some(active) = &mut self.active {
             for surface in &mut active.surfaces {
                 if let Some(mon) = all.iter().find(|m| m.id == surface.monitor_id) {
                     unsafe {
-                        embed_window(surface.hwnd, new_parent, mon);
+                        embed_window(surface.hwnd, &new_host, mon);
                     }
                 }
             }
-            active.parent = new_parent;
+            active.host = new_host;
         }
         self.last_play_attempt = None;
         self.refresh_playback(true);
@@ -713,7 +762,7 @@ fn wallpaper_thread(
 
 unsafe fn create_surface(
     mon: &MonitorInfo,
-    parent: HWND,
+    host: &WallpaperHost,
     path: &Path,
     muted: bool,
     volume: f32,
@@ -721,13 +770,20 @@ unsafe fn create_surface(
     unsafe {
         let module = GetModuleHandleW(None).map_err(|e| format!("GetModuleHandleW: {e}"))?;
         let hinstance = windows::Win32::Foundation::HINSTANCE(module.0);
-        let ex_style = WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
-        let style = WS_POPUP | WS_CLIPCHILDREN;
+        let ex_style = if host.modern {
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+        } else {
+            WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+        };
+        // Always create as a hidden top-level popup first. Passing Progman as
+        // the parent to CreateWindowExW is cross-process and can stall in
+        // Explorer's window procedure; we convert the window to WS_CHILD and
+        // re-parent it ourselves in embed_window().
         let hwnd = CreateWindowExW(
             ex_style,
             WALLPAPER_CLASS,
             w!(""),
-            style,
+            WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
             0,
             0,
             1,
@@ -739,7 +795,7 @@ unsafe fn create_surface(
         )
         .map_err(|e| format!("CreateWindowExW failed: {e}"))?;
 
-        embed_window(hwnd, parent, mon);
+        embed_window(hwnd, host, mon);
 
         match start_player(hwnd, path, muted, volume) {
             Ok(player) => Ok(Surface {
@@ -755,12 +811,29 @@ unsafe fn create_surface(
     }
 }
 
-/// Parents the host window to WorkerW (behind the desktop icons) and stretches it
-/// over the selected monitor. Child coordinates are relative to the parent, so we
-/// map the monitor rectangle through MapWindowPoints.
-unsafe fn embed_window(hwnd: HWND, parent: HWND, mon: &MonitorInfo) {
+/// Parents the host window into the desktop shell and stretches it over the
+/// selected monitor. Child coordinates are relative to the parent, so we map
+/// the monitor rectangle through MapWindowPoints.
+///
+/// Modern layout (Windows 11 24H2+): the host is a layered child of Progman
+/// immediately below `SHELLDLL_DefView`; the shell's child `WorkerW` (static
+/// wallpaper layer) is kept behind the host.
+/// Classic layout: the host is parented to the top-level `WorkerW` that sits
+/// behind the desktop icons.
+unsafe fn embed_window(hwnd: HWND, host: &WallpaperHost, mon: &MonitorInfo) {
     unsafe {
-        let _ = SetParent(hwnd, Some(parent));
+        if host.modern {
+            // Windows 11 24H2+: Progman uses WS_EX_NOREDIRECTIONBITMAP and only
+            // composites layered child windows; the host must be a real
+            // WS_CHILD so it participates in Progman's child z-order.
+            let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+            if style & WS_CHILD.0 == 0 {
+                let child_style = (style & !WS_POPUP.0) | WS_CHILD.0 | WS_CLIPSIBLINGS.0;
+                SetWindowLongW(hwnd, GWL_STYLE, child_style as i32);
+            }
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+        }
+        let _ = SetParent(hwnd, Some(host.parent));
         let mut points = [
             POINT {
                 x: mon.x,
@@ -771,20 +844,74 @@ unsafe fn embed_window(hwnd: HWND, parent: HWND, mon: &MonitorInfo) {
                 y: mon.y + mon.height,
             },
         ];
-        let _ = MapWindowPoints(None, Some(parent), &mut points);
+        let _ = MapWindowPoints(None, Some(host.parent), &mut points);
         let x = points[0].x;
         let y = points[0].y;
         let w = (points[1].x - points[0].x).max(1);
         let h = (points[1].y - points[0].y).max(1);
+        let insert_after = match (host.defview, host.modern) {
+            (Some(defview), _) => Some(defview),
+            (None, true) => Some(HWND_TOP),
+            (None, false) => Some(HWND_BOTTOM),
+        };
         let _ = SetWindowPos(
             hwnd,
-            Some(HWND_BOTTOM),
+            insert_after,
             x,
             y,
             w,
             h,
             SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED,
         );
+        if let Some(workerw) = host.workerw {
+            // Keep the static wallpaper layer behind the video surface.
+            let _ = SetWindowPos(
+                workerw,
+                Some(hwnd),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            );
+        }
+    }
+}
+
+/// True when `upper` is somewhere above `lower` in the sibling z-order.
+unsafe fn z_order_precedes(upper: HWND, lower: HWND) -> bool {
+    unsafe {
+        let mut current = lower;
+        for _ in 0..64 {
+            let prev = match GetWindow(current, GW_HWNDPREV) {
+                Ok(h) => h,
+                Err(_) => return false,
+            };
+            if prev.0.is_null() {
+                return false;
+            }
+            if prev == upper {
+                return true;
+            }
+            current = prev;
+        }
+        false
+    }
+}
+
+unsafe fn modern_z_order_ok(hwnd: HWND, host: &WallpaperHost) -> bool {
+    unsafe {
+        if let Some(defview) = host.defview {
+            if !z_order_precedes(defview, hwnd) {
+                return false;
+            }
+        }
+        if let Some(workerw) = host.workerw {
+            if !z_order_precedes(hwnd, workerw) {
+                return false;
+            }
+        }
+        true
     }
 }
 
@@ -825,14 +952,29 @@ unsafe fn start_player(
     }
 }
 
-/// Finds the WorkerW lying behind desktop icons. Falls back to Progman on newer
-/// Windows 11 builds where the WorkerW sibling is not created.
-unsafe fn find_wallpaper_parent() -> Option<HWND> {
+/// Locates the desktop shell layer where host windows have to live.
+///
+/// `raise_desktop` asks Explorer to enter its "raised desktop" state; it is
+/// only done when attaching a fresh wallpaper, never while re-checking the
+/// shell layout (sending 0x052C repeatedly can make Explorer recreate WorkerW).
+unsafe fn find_wallpaper_parent(raise_desktop: bool) -> Option<WallpaperHost> {
     unsafe {
         let progman = FindWindowW(w!("Progman"), PCWSTR::null())
             .ok()
             .filter(|h| !h.0.is_null())?;
 
+        if !raise_desktop {
+            if let Some(host) = modern_host(progman) {
+                return Some(host);
+            }
+            if let Some(worker) = find_workerw() {
+                return Some(classic_host(worker));
+            }
+            return Some(fallback_host(progman));
+        }
+
+        // Ask Explorer to raise the desktop (classic WorkerW split + modern
+        // raised-desktop state, which makes SHELLDLL_DefView layered/transparent).
         let _ = SendMessageTimeoutW(
             progman,
             WM_SPAWN_WORKER,
@@ -842,11 +984,14 @@ unsafe fn find_wallpaper_parent() -> Option<HWND> {
             2000,
             None,
         );
+        if let Some(host) = modern_host(progman) {
+            return Some(host);
+        }
         if let Some(worker) = find_workerw() {
-            return Some(worker);
+            return Some(classic_host(worker));
         }
 
-        // Windows 11 24H2+ workaround used by other live wallpaper hosts.
+        // Windows 11 24H2+ alternative message arguments used by other hosts.
         let _ = SendMessageTimeoutW(
             progman,
             WM_SPAWN_WORKER,
@@ -865,13 +1010,61 @@ unsafe fn find_wallpaper_parent() -> Option<HWND> {
             2000,
             None,
         );
+        if let Some(host) = modern_host(progman) {
+            return Some(host);
+        }
         if let Some(worker) = find_workerw() {
-            return Some(worker);
+            return Some(classic_host(worker));
         }
 
-        // Last resort: host directly inside Progman, placed at the bottom of the
-        // z-order so SHELLDLL_DefView (icons) stays above the video.
-        Some(progman)
+        Some(fallback_host(progman))
+    }
+}
+
+fn classic_host(worker: HWND) -> WallpaperHost {
+    WallpaperHost {
+        parent: worker,
+        defview: None,
+        workerw: None,
+        modern: false,
+    }
+}
+
+/// Last resort: layered child of Progman, placed directly below
+/// SHELLDLL_DefView when it is available.
+unsafe fn fallback_host(progman: HWND) -> WallpaperHost {
+    unsafe {
+        let defview = FindWindowExW(Some(progman), None, w!("SHELLDLL_DefView"), PCWSTR::null())
+            .ok()
+            .filter(|h| !h.0.is_null());
+        let workerw = FindWindowExW(Some(progman), None, w!("WorkerW"), PCWSTR::null())
+            .ok()
+            .filter(|h| !h.0.is_null());
+        WallpaperHost {
+            parent: progman,
+            defview,
+            workerw,
+            modern: true,
+        }
+    }
+}
+
+/// Windows 11 24H2+: `SHELLDLL_DefView` is a direct child of `Progman` and a
+/// `WorkerW` child of `Progman` sits directly behind it.
+unsafe fn modern_host(progman: HWND) -> Option<WallpaperHost> {
+    unsafe {
+        let defview = FindWindowExW(Some(progman), None, w!("SHELLDLL_DefView"), PCWSTR::null())
+            .ok()
+            .filter(|h| !h.0.is_null())?;
+        let workerw = FindWindowExW(Some(progman), None, w!("WorkerW"), PCWSTR::null())
+            .ok()
+            .filter(|h| !h.0.is_null());
+        Some(WallpaperHost {
+            parent: progman,
+            defview: Some(defview),
+            workerw,
+            modern: true,
+        })
     }
 }
 
