@@ -123,5 +123,5 @@ pub fn run() {
             commands::open_library_folder,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running MP4 Wallpaper Engine");
+        .expect("error while running tapeete");
 }

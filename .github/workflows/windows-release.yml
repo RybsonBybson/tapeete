@@ -199,13 +199,13 @@ jobs:
         with:
           tag_name: nightly-${{ github.sha }}
           target_commitish: ${{ github.sha }}
-          name: MP4 Wallpaper Engine nightly (${{ github.sha }})
+          name: tapeete nightly (${{ github.sha }})
           prerelease: true
           draft: false
           fail_on_unmatched_files: true
           generate_release_notes: false
           body: |
-            Automated Windows build of **MP4 Wallpaper Engine** from commit `${{ github.sha }}`.
+            Automated Windows build of **tapeete** from commit `${{ github.sha }}`.
 
             ### Assets
             - NSIS installer `*.exe` — current-user install, no admin required
@@ -262,14 +262,14 @@ jobs:
         with:
           tag_name: latest-windows
           target_commitish: ${{ github.sha }}
-          name: MP4 Wallpaper Engine — latest Windows build
+          name: tapeete - latest Windows build
           prerelease: false
           draft: false
           make_latest: true
           fail_on_unmatched_files: true
           generate_release_notes: false
           body: |
-            Rolling Windows build of **MP4 Wallpaper Engine** (commit `${{ github.sha }}`).
+            Rolling Windows build of **tapeete** (commit `${{ github.sha }}`).
 
             Download the `*-setup.exe` installer below. The in-app auto-updater reads
             `latest.json` from this release and verifies every download against the

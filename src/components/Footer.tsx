@@ -6,7 +6,7 @@ export function Footer({ version }: { version: string }) {
       <div className="flex items-center gap-2.5">
         <span className="font-semibold text-ink-muted">v{version}</span>
         <span className="h-1 w-1 rounded-full bg-ink-faint" />
-        <span className="hidden sm:inline">MP4 Wallpaper Engine</span>
+        <span className="hidden sm:inline">tapeete</span>
       </div>
       <div className="flex items-center gap-2">
         <Icon name="shield-check" size={15} className="text-emerald" />

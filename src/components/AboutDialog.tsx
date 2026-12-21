@@ -78,7 +78,7 @@ export function AboutDialog({ open, onOpenChange, appInfo }: AboutDialogProps) {
             <Logo className="h-10 w-10" />
           </div>
           <DialogHeader className="mt-4 items-center gap-1">
-            <DialogTitle className="text-xl">MP4 Wallpaper Engine</DialogTitle>
+            <DialogTitle className="text-xl">tapeete</DialogTitle>
             <p className="text-xs font-medium text-ink-faint">
               Version {appInfo?.version ?? "0.1.0"} · {appInfo?.platform ?? "Windows"}
             </p>

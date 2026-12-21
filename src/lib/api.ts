@@ -1,3 +1,6 @@
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
 import type {
   AppConfig,
   AppInfo,
@@ -5,94 +8,148 @@ import type {
   WallpaperItem,
   WallpaperStatus,
 } from "./types";
-import { DEFAULT_CONFIG } from "./types";
+import { DEFAULT_CONFIG, IDLE_STATUS } from "./types";
 
-const now = Date.now();
-let config: AppConfig = { ...DEFAULT_CONFIG, volume: 65 };
-let status: WallpaperStatus = {
-  activeId: "a",
-  state: "live",
-  playing: true,
-  userPaused: false,
-  pausedReason: null,
-  autoReasons: [],
-  target: "primary",
-  monitors: ["primary"],
-  monitorCount: 2,
-  fps: 60,
-  startedAt: now - 65000,
-  lastError: null,
-};
+/** True only when running inside the Tauri webview (not in a plain browser tab). */
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
 
-const LIB: WallpaperItem[] = [
-  { id: "a", title: "Neon Rain — Tokyo Alley", fileName: "neon-rain.mp4", addedAt: now - 86400000, width: 1920, height: 1080, durationMs: 42100, fps: 30, sizeBytes: 48234496, previewPath: "a" },
-  { id: "b", title: "Mountain Lake Loop", fileName: "lake.mp4", addedAt: now - 172800000, width: 3840, height: 2160, durationMs: 18200, fps: 60, sizeBytes: 104857600, previewPath: "b" },
-  { id: "c", title: "Pixel City Drive", fileName: "pixel-city.mp4", addedAt: now - 259200000, width: 2560, height: 1440, durationMs: 60000, fps: 24, sizeBytes: 73400320, previewPath: "c" },
-  { id: "d", title: "Abstract Ink", fileName: "ink.mp4", addedAt: now - 345600000, width: 1920, height: 1080, durationMs: 12000, fps: 30, sizeBytes: 25165824, previewPath: "d" },
-];
+function requireTauri(): void {
+  if (!isTauriRuntime()) {
+    throw new Error(
+      "The native backend is not available in a browser tab. Run the desktop app (npm run tauri dev) or install the built app."
+    );
+  }
+}
 
-const MONITORS: MonitorInfo[] = [
-  { id: "m1", name: "DELL U2720Q", label: "DELL U2720Q (Primary)", x: 0, y: 0, width: 3840, height: 2160, isPrimary: true },
-  { id: "m2", name: "LG UltraGear", label: "LG UltraGear", x: 3840, y: 0, width: 2560, height: 1440, isPrimary: false },
-];
+/* ------------------------------------------------------------------ */
+/*  Library                                                            */
+/* ------------------------------------------------------------------ */
 
-const wait = <T,>(value: T) => Promise.resolve(value);
+export function getLibrary(): Promise<WallpaperItem[]> {
+  if (!isTauriRuntime()) return Promise.resolve([]);
+  return invoke<WallpaperItem[]>("get_library");
+}
 
-export const getLibrary = () =>
-  wait(localStorage.getItem("mock-empty") ? [] : LIB);
-export const importMp4 = (_path: string, _apply: boolean) => wait(LIB[0]);
-export const removeWallpaper = (_id: string) => wait(status);
-export const applyWallpaper = (id: string) => {
-  status = { ...status, activeId: id, state: "live", playing: true, userPaused: false };
-  return wait(status);
-};
-export const stopWallpaper = () => {
-  status = { ...status, activeId: null, state: "idle", playing: false };
-  return wait(status);
-};
-export const pauseWallpaper = () => wait(status);
-export const resumeWallpaper = () => wait(status);
-export const toggleWallpaper = () => {
-  status = {
-    ...status,
-    userPaused: !status.userPaused,
-    playing: status.userPaused,
-    state: status.userPaused ? "paused" : "live",
-  };
-  return wait(status);
-};
-export const applyNext = () => wait(status);
-export const getConfig = () => wait(config);
-export const updateConfig = (next: AppConfig) => {
-  config = next;
-  return wait(config);
-};
-export const getStatus = () => wait(status);
-export const getAppInfo = () =>
-  wait<AppInfo>({
-    version: "0.1.0",
-    identifier: "com.tapeete.wallpaper",
-    dataDir: "C:\\Users\\demo\\AppData\\Roaming\\com.tapeete.wallpaper",
-    libraryDir: "C:\\Users\\demo\\AppData\\Roaming\\com.tapeete.wallpaper\\library",
-    platform: "Windows 11",
-  });
-export const listMonitors = () => wait(MONITORS);
-export const openLibraryFolder = () => wait(undefined);
+export function importMp4(path: string, apply: boolean): Promise<WallpaperItem> {
+  requireTauri();
+  return invoke<WallpaperItem>("import_mp4", { path, apply });
+}
+
+export function removeWallpaper(id: string): Promise<WallpaperStatus> {
+  requireTauri();
+  return invoke<WallpaperStatus>("remove_wallpaper", { id });
+}
+
+export function applyWallpaper(id: string): Promise<WallpaperStatus> {
+  requireTauri();
+  return invoke<WallpaperStatus>("apply_wallpaper", { id });
+}
+
+export function stopWallpaper(): Promise<WallpaperStatus> {
+  requireTauri();
+  return invoke<WallpaperStatus>("stop_wallpaper");
+}
+
+export function pauseWallpaper(): Promise<WallpaperStatus> {
+  requireTauri();
+  return invoke<WallpaperStatus>("pause_wallpaper");
+}
+
+export function resumeWallpaper(): Promise<WallpaperStatus> {
+  requireTauri();
+  return invoke<WallpaperStatus>("resume_wallpaper");
+}
+
+export function toggleWallpaper(): Promise<WallpaperStatus> {
+  requireTauri();
+  return invoke<WallpaperStatus>("toggle_wallpaper");
+}
+
+export function applyNext(): Promise<WallpaperStatus> {
+  requireTauri();
+  return invoke<WallpaperStatus>("apply_next");
+}
+
+/* ------------------------------------------------------------------ */
+/*  Config / status / system                                           */
+/* ------------------------------------------------------------------ */
+
+export function getConfig(): Promise<AppConfig> {
+  if (!isTauriRuntime()) return Promise.resolve(DEFAULT_CONFIG);
+  return invoke<AppConfig>("get_config");
+}
+
+export function updateConfig(next: AppConfig): Promise<AppConfig> {
+  requireTauri();
+  return invoke<AppConfig>("update_config", { config: next });
+}
+
+export function getStatus(): Promise<WallpaperStatus> {
+  if (!isTauriRuntime()) return Promise.resolve(IDLE_STATUS);
+  return invoke<WallpaperStatus>("get_status");
+}
+
+export function getAppInfo(): Promise<AppInfo> {
+  if (!isTauriRuntime()) {
+    return Promise.resolve({
+      version: "0.1.0",
+      identifier: "com.tapeete.wallpaper",
+      dataDir: "",
+      libraryDir: "",
+      platform: "Browser preview",
+    });
+  }
+  return invoke<AppInfo>("get_app_info");
+}
+
+export function listMonitors(): Promise<MonitorInfo[]> {
+  if (!isTauriRuntime()) return Promise.resolve([]);
+  return invoke<MonitorInfo[]>("list_monitors");
+}
+
+export function openLibraryFolder(): Promise<void> {
+  requireTauri();
+  return invoke<void>("open_library_folder");
+}
+
+/* ------------------------------------------------------------------ */
+/*  Dialogs + asset URLs                                               */
+/* ------------------------------------------------------------------ */
+
 export async function pickMp4Files(): Promise<string[]> {
-  return [];
+  requireTauri();
+  const selected = await open({
+    title: "Choose MP4 videos",
+    multiple: true,
+    directory: false,
+    filters: [{ name: "MP4 video", extensions: ["mp4"] }],
+  });
+  if (!selected) return [];
+  return Array.isArray(selected) ? selected : [selected];
 }
+
 export function previewUrl(item: WallpaperItem): string {
-  const colors = ["#4276C4", "#289443", "#B5348E", "#C45C43"];
-  const c = colors[item.id.charCodeAt(0) % colors.length];
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="${c}"/><circle cx="8" cy="4.5" r="2" fill="#F4F2EE"/></svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  if (!item.previewPath) return "";
+  if (!isTauriRuntime()) return "";
+  return convertFileSrc(item.previewPath);
 }
-export function onWallpaperStatus(_cb: (status: WallpaperStatus) => void) {
-  return Promise.resolve(() => {});
+
+/* ------------------------------------------------------------------ */
+/*  Backend events                                                     */
+/* ------------------------------------------------------------------ */
+
+export function onWallpaperStatus(cb: (status: WallpaperStatus) => void): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return Promise.resolve(() => {});
+  return listen<WallpaperStatus>("wallpaper://status", (event) => cb(event.payload));
 }
-export function onOpenSettings(_cb: () => void) {
-  return Promise.resolve(() => {});
+
+export function onOpenSettings(cb: () => void): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return Promise.resolve(() => {});
+  return listen("ui://open-settings", () => cb());
 }
+
 export function errorMessage(error: unknown): string {
   if (typeof error === "string") return error;
   if (error && typeof error === "object" && "message" in error) {

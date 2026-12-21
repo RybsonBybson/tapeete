@@ -181,7 +181,7 @@ export function Titlebar({ status, monitors, onOpenSettings, onOpenAbout }: Titl
             data-tauri-drag-region
             className="truncate text-sm font-semibold tracking-tight text-ink"
           >
-            MP4 Wallpaper Engine
+            tapeete
           </div>
           <div
             data-tauri-drag-region
@@ -225,7 +225,7 @@ export function Titlebar({ status, monitors, onOpenSettings, onOpenAbout }: Titl
         </button>
         <button
           type="button"
-          aria-label="About MP4 Wallpaper Engine"
+          aria-label="About tapeete"
           title="About"
           onClick={onOpenAbout}
           className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-cobalt/70"
@@ -237,10 +237,10 @@ export function Titlebar({ status, monitors, onOpenSettings, onOpenAbout }: Titl
       <div className="mx-1 h-6 w-px bg-border" />
 
       <div className="flex items-center gap-0.5">
-        <WindowButton label="Minimize" icon="minimize" onClick={minimize} />
+        <WindowButton label="Minimize" icon="win-minimize" onClick={minimize} />
         <WindowButton
           label={maximized ? "Restore" : "Maximize"}
-          icon={maximized ? "restore" : "maximize"}
+          icon={maximized ? "restore" : "win-maximize"}
           onClick={toggleMaximize}
         />
         <WindowButton label="Close to tray" icon="x" onClick={closeToTray} danger />

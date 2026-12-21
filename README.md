@@ -1,4 +1,4 @@
-# MP4 Wallpaper Engine
+# tapeete
 
 Lekki silnik tapet wideo dla Windows zbudowany w **Tauri v2** (Rust + React + TypeScript). Odtwarza Twoje własne pliki `.mp4` za ikonami pulpitu — bez ffmpeg, bez Electrona, bez telemetrii.
 
@@ -198,7 +198,7 @@ Odpowiedniki pnpm dla kroków 2–4: `pnpm dev`, `pnpm tauri dev`, `pnpm build`.
 Wynik builda NSIS:
 
 ```
-src-tauri\target\release\bundle\nsis\MP4 Wallpaper Engine_0.1.0_x64-setup.exe
+src-tauri\target\release\bundle\nsis\tapeete_0.1.0_x64-setup.exe
 ```
 
 Plik wykonywalny bez instalatora: `src-tauri\target\release\tapeete.exe`.

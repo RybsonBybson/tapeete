@@ -3,11 +3,23 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * The free OreoUI Doodle set does not ship pause, battery, volume or a
- * "restore window" glyph, so they are drawn here with the same 48x48 grid,
- * round caps/joins and chunky stroke so they sit naturally next to the set.
+ * A few glyphs are not part of the free OreoUI Doodle set (pause, battery,
+ * volume, volume-x) and the set's "minimize"/"maximize" are four-corner crop
+ * marks rather than standard Windows caption buttons. Those are drawn here
+ * with the same 48x48 grid, round caps/joins and chunky stroke so they sit
+ * naturally next to the OreoUI icons.
  */
 const CUSTOM_ICONS: Record<string, DoodleIconData> = {
+  "win-minimize": {
+    name: "win-minimize",
+    paths: ["M 13 24.2 C 19 23.8, 29 23.8, 35 24.1"],
+  },
+  "win-maximize": {
+    name: "win-maximize",
+    paths: [
+      "M 13.3 12.9 C 20 12.5, 28 12.5, 34.8 12.8 C 35.2 19.5, 35.2 28.5, 34.9 35.2 C 28 35.6, 20 35.6, 13.2 35.2 C 12.8 28.5, 12.8 19.5, 13.3 12.9 Z",
+    ],
+  },
   pause: {
     name: "pause",
     paths: [

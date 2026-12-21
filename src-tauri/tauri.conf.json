@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "MP4 Wallpaper Engine",
+  "productName": "tapeete",
   "version": "0.1.0",
   "identifier": "com.tapeete.wallpaper",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "MP4 Wallpaper Engine",
+        "title": "tapeete",
         "width": 1180,
         "height": 820,
         "minWidth": 960,
@@ -39,8 +39,8 @@
     "targets": ["nsis"],
     "createUpdaterArtifacts": true,
     "category": "Utility",
-    "shortDescription": "Lightweight live MP4 wallpaper engine for Windows",
-    "longDescription": "MP4 Wallpaper Engine plays your own .mp4 videos as a live desktop wallpaper behind the Windows icons, using the native Media Foundation pipeline with no ffmpeg sidecar.",
+    "shortDescription": "tapeete - lightweight live MP4 wallpaper engine for Windows",
+    "longDescription": "tapeete plays your own .mp4 videos as a live desktop wallpaper behind the Windows icons, using the native Media Foundation pipeline with no ffmpeg sidecar.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

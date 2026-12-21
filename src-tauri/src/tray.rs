@@ -14,19 +14,19 @@ pub fn show_main_window(app: &AppHandle) {
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open MP4 Wallpaper Engine", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open tapeete", true, None::<&str>)?;
     let toggle = MenuItem::with_id(app, "toggle", "Pause / Resume wallpaper", true, None::<&str>)?;
     let next = MenuItem::with_id(app, "next", "Next wallpaper", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit MP4 Wallpaper Engine", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit tapeete", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &toggle, &next, &settings, &separator, &quit])?;
 
     let icon = Image::from_bytes(include_bytes!("../icons/tray.png"))?;
 
     TrayIconBuilder::with_id("tapeete-tray")
         .icon(icon)
-        .tooltip("MP4 Wallpaper Engine")
+        .tooltip("tapeete")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {

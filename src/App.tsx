@@ -222,7 +222,7 @@ export default function App() {
       const skipped = paths.length - mp4s.length;
       if (skipped > 0) {
         toast.warning(`Skipped ${skipped} non-MP4 file${skipped === 1 ? "" : "s"}`, {
-          description: "MP4 Wallpaper Engine only plays .mp4 videos.",
+          description: "tapeete only plays .mp4 videos.",
         });
       }
       if (mp4s.length === 0) return;

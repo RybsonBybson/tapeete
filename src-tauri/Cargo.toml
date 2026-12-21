@@ -1,7 +1,7 @@
 [package]
 name = "tapeete"
 version = "0.1.0"
-description = "MP4 Wallpaper Engine - a lightweight live MP4 wallpaper host for Windows"
+description = "tapeete - a lightweight live MP4 wallpaper host for Windows"
 authors = ["tapeete"]
 edition = "2021"
 

@@ -61,7 +61,7 @@ pub fn import_file(app: &AppHandle, source: &Path, apply: bool) -> Result<Wallpa
         .unwrap_or_default();
     if extension != "mp4" {
         return Err(format!(
-            "\"{file_name}\" is not an .mp4 file. MP4 Wallpaper Engine only plays MP4 videos."
+            "\"{file_name}\" is not an .mp4 file. tapeete only plays MP4 videos."
         ));
     }
     if !source.is_file() {
