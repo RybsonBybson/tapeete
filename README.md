@@ -63,7 +63,7 @@ Domyślna konfiguracja (`config.json`): `fps: 60`, `muted: true`, `volume: 60`, 
 
 ### Auto-update — jak to działa
 
-- **Kanał:** `https://github.com/RybsonBybson/tapeete/releases/download/latest-windows/latest.json` (ruchomy tag `latest-windows`, nadpisywany po każdym commicie na `main`).
+- **Kanał:** `https://github.com/RybsonBybson/tapeete/releases/download/latest-windows/latest.json` (ruchomy tag `latest-windows`, nadpisywany po każdym commicie na `main`). Repozytorium musi być **publiczne** — aplikacja pobiera feed i instalator anonimowo z GitHub Releases (dla prywatnego repo GitHub zwraca 404).
 - **Start:** gdy `autoUpdate` jest włączone, aplikacja po wczytaniu biblioteki sprawdza feed i — jeśli jest nowsza wersja — od razu ją pobiera w tle (bez instalacji).
 - **Instalacja:** dopiero po kliknięciu „Restart & install” (Settings → Updates / About). `downloadAndInstall`/`install` weryfikuje podpis, uruchamia instalator NSIS w trybie `passive` i restartuje aplikację (`tauri-plugin-process`).
 - **Wersjonowanie:** CI ustawia patch równy `github.run_number` (`0.1.<run_number>`), więc każdy nightly jest ściśle nowszy w SemVer i updater widzi kolejne buildy.
@@ -213,9 +213,9 @@ Workflow `.github/workflows/windows-release.yml` uruchamia się przy `push` na `
 4. `pnpm install --frozen-lockfile`, `pnpm build`,
 5. ustawia wersję nightly `0.1.<github.run_number>` w `tauri.conf.json`, `Cargo.toml` i `package.json`, żeby każdy build był nowszy w SemVer,
 6. `pnpm tauri build --bundles nsis` z podpisem — powstaje instalator `*_x64-setup.exe`, jego `.sig` (updater) i suma SHA-256,
-7. generuje `latest.json` (wersja, `pub_date`, `platforms.windows-x86_64.signature` = treść `.sig`, `url` = asset release'u),
+7. generuje `latest.json` (wersja, `pub_date`, `platforms.windows-x86_64.signature` = treść `.sig`, `url` = asset release'u); nazwa assetu jest wcześniej normalizowana (spacje → kropki), bo GitHub i tak zamienia spacje w nazwach plików release'u, więc `url` musi wskazywać dokładnie na opublikowaną nazwę,
 8. publikuje **GitHub Release** z unikalnym tagiem `nightly-<sha>` (prerelease): instalator `.exe`, `.exe.sig`, `.sha256`, `latest.json`,
-9. dla `main` tworzy/przepisuje ruchomy release **`latest-windows`** (usuwany przed ponowną publikacją, więc brak konfliktów tagów): instalator `.exe`, `.sig`, `.sha256` i `latest.json` — to jest feed auto-updatera.
+9. dla `main` usuwa poprzedni release i tag **`latest-windows`** przez API GitHuba, a potem publikuje go od nowa (na bieżącym commicie): instalator `.exe`, `.sig`, `.sha256` i `latest.json` — to jest feed auto-updatera.
 
 Wymagane uprawnienie `contents: write` jest ustawione w workflow; używany jest `GITHUB_TOKEN`.
 
@@ -255,7 +255,7 @@ Krótka lista rzeczy do sprawdzenia po `npm run tauri dev` / na zainstalowanym `
 - Odtwarzanie opiera się na MFPlay/EVR i działa na Windows 10/11; wsparcie zależy od kodeków obecnych w Media Foundation (H.264/H.265/AV1 w zależności od systemu i sterowników). Pliki z nietypowym kodekiem mogą nie zostać odtworzone — wtedy pokazujemy komunikat, a pierwsza klatka/placeholder pozostaje tapetą statyczną.
 - Zmiana rozdzielczości lub układu monitorów w trakcie odtwarzania nie przelicza automatycznie pozycji istniejących okien wideo (chyba że warstwa `WorkerW` zostanie odtworzona) — w takim wypadku ponownie zastosuj tapetę (Set live / Restart), aby osadzić wideo w nowych granicach.
 - Brak podpisu kodu instalatora — SmartScreen może pokazać ostrzeżenie. (To niezależne od podpisu updatera Ed25519, który weryfikuje pobierane aktualizacje.)
-- Auto-update wymaga ustawionego sekretu `TAURI_SIGNING_PRIVATE_KEY` w repo oraz opublikowanego release'u `latest-windows`. Jeśli zgubisz prywatny klucz, istniejące instalacje nie przyjmą nowych aktualizacji (trzeba będzie je przeinstalować ręcznie nowym instalatorem).
+- Auto-update wymaga publicznego repozytorium, ustawionego sekretu `TAURI_SIGNING_PRIVATE_KEY` w repo oraz opublikowanego release'u `latest-windows`. Jeśli zgubisz prywatny klucz, istniejące instalacje nie przyjmą nowych aktualizacji (trzeba będzie je przeinstalować ręcznie nowym instalatorem).
 
 ## Licencje i podziękowania
 

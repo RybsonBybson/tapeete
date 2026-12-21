@@ -152,16 +152,19 @@ jobs:
             exit 1
           }
 
+          # GitHub rewrites spaces in release asset names to dots, so publish
+          # under the already-sanitised name and use that same name in latest.json.
+          $assetName = $installer.Name -replace '\s+', '.'
           New-Item -ItemType Directory -Force -Path 'release/assets' | Out-Null
-          Copy-Item $installer.FullName "release/assets/$($installer.Name)"
-          Copy-Item $sigPath "release/assets/$($installer.Name).sig"
+          Copy-Item $installer.FullName "release/assets/$assetName"
+          Copy-Item $sigPath "release/assets/$assetName.sig"
 
           $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
-          "$hash  $($installer.Name)" | Out-File -FilePath "release/assets/$($installer.Name).sha256" -Encoding ascii
+          "$hash  $assetName" | Out-File -FilePath "release/assets/$assetName.sha256" -Encoding ascii
 
           $version = (Get-Content 'src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json).version
           $signature = (Get-Content $sigPath -Raw).Trim()
-          $encodedName = [System.Uri]::EscapeDataString($installer.Name)
+          $encodedName = [System.Uri]::EscapeDataString($assetName)
           $pubDate = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 
           function New-LatestJson([string]$tag) {
@@ -187,7 +190,7 @@ jobs:
           New-LatestJson "nightly-${{ github.sha }}" | Set-Content 'release/nightly/latest.json' -Encoding utf8
           New-LatestJson 'latest-windows'        | Set-Content 'release/latest/latest.json'  -Encoding utf8
 
-          Write-Host "Installer: $($installer.Name)"
+          Write-Host "Installer: $($installer.Name) -> asset $assetName"
           Write-Host "Version:   $version"
           Get-ChildItem release -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
 
@@ -195,6 +198,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly-${{ github.sha }}
+          target_commitish: ${{ github.sha }}
           name: MP4 Wallpaper Engine nightly (${{ github.sha }})
           prerelease: true
           draft: false
@@ -218,19 +222,46 @@ jobs:
             Built from `${{ github.ref_name }}` at `${{ github.sha }}`.
           files: release/nightly/*
 
-      - name: Remove previous latest-windows release
+      - name: Remove previous latest-windows release and tag
         if: github.ref == 'refs/heads/main'
-        continue-on-error: true
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release delete latest-windows --yes --cleanup-tag
+          REPO: ${{ github.repository }}
+        run: |
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept        = 'application/vnd.github+json'
+            'User-Agent'  = 'tapeete-release'
+          }
+          function Get-Status($err) {
+            if ($err.Exception.Response) { return [int]$err.Exception.Response.StatusCode }
+            return 0
+          }
+
+          try {
+            $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:REPO/releases/tags/latest-windows" -Headers $headers
+            Invoke-RestMethod -Method Delete -Uri "https://api.github.com/repos/$env:REPO/releases/$($rel.id)" -Headers $headers
+            Write-Host "Deleted previous release id $($rel.id)"
+          } catch {
+            $code = Get-Status $_
+            if ($code -eq 404) { Write-Host 'No previous latest-windows release.' } else { throw }
+          }
+
+          try {
+            Invoke-RestMethod -Method Delete -Uri "https://api.github.com/repos/$env:REPO/git/refs/tags/latest-windows" -Headers $headers
+            Write-Host 'Deleted previous latest-windows tag.'
+          } catch {
+            $code = Get-Status $_
+            if ($code -eq 404) { Write-Host 'No previous latest-windows tag.' } else { throw }
+          }
 
       - name: Publish moving latest-windows release (updater feed)
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-windows
+          target_commitish: ${{ github.sha }}
           name: MP4 Wallpaper Engine — latest Windows build
           prerelease: false
           draft: false
