@@ -23,6 +23,8 @@ pub struct AppConfig {
     pub autostart: bool,
     /// Start hidden in the system tray.
     pub start_minimized: bool,
+    /// Check for and download app updates automatically in the background.
+    pub auto_update: bool,
     /// Last wallpaper that was set live, resumed on next launch.
     pub last_wallpaper: Option<String>,
 }
@@ -39,6 +41,7 @@ impl Default for AppConfig {
             pause_on_battery: false,
             autostart: false,
             start_minimized: false,
+            auto_update: true,
             last_wallpaper: None,
         }
     }

@@ -7,8 +7,8 @@ use std::path::Path;
 use windows::Win32::Media::MediaFoundation::{
     IMFAttributes, IMFMediaType, IMFSample, MF_SOURCE_READERF_ENDOFSTREAM,
     MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
-    MF_SOURCE_READER_MEDIASOURCE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
-    MF_MT_SUBTYPE, MF_PD_DURATION, MFMediaType_Video, MFVideoFormat_RGB32,
+    MF_SOURCE_READER_MEDIASOURCE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
+    MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_PD_DURATION, MFMediaType_Video, MFVideoFormat_RGB32,
     MFCreateAttributes, MFCreateMediaType, MFCreateSourceReaderFromURL,
 };
 use windows::Win32::System::Com::StructuredStorage::PropVariantToUInt64;
@@ -97,6 +97,16 @@ pub fn extract_first_frame(video: &Path, preview: &Path) -> Result<VideoMeta, St
             return Err("The file has no decodable video stream".to_string());
         }
 
+        // Fix for the classic "first frame is upside down" bug: an RGB32 surface
+        // can be stored top-down or bottom-up. Per MF_MT_DEFAULT_STRIDE the stride
+        // is positive for top-down images and negative for bottom-up ones, so only
+        // flip when the buffer really is bottom-up. When the attribute is missing we
+        // assume top-down, matching MFGetAttributeUINT32(pType, MF_MT_DEFAULT_STRIDE, 1).
+        let bottom_up = current
+            .GetUINT32(&MF_MT_DEFAULT_STRIDE)
+            .map(|stride| (stride as i32) < 0)
+            .unwrap_or(false);
+
         // --- Pull the first frame at t=0 ----------------------------------------
         let mut sample: Option<IMFSample> = None;
         for _ in 0..40 {
@@ -142,11 +152,15 @@ pub fn extract_first_frame(video: &Path, preview: &Path) -> Result<VideoMeta, St
         } else {
             let src = std::slice::from_raw_parts(raw, stride * height);
             let mut rgb = vec![0u8; width * height * 3];
-            // Media Foundation RGB32 frames are BGRX. The SourceReader colour
-            // converter writes bottom-up DIB rows, so flip vertically while
-            // converting to tightly packed RGB for the JPEG encoder.
+            // Media Foundation RGB32 frames are BGRX. Rows are copied top-down into
+            // the JPEG; only bottom-up surfaces (negative stride) are flipped
+            // vertically. This keeps the preview upright for every source.
             for y in 0..height {
-                let src_row = (height - 1 - y) * stride;
+                let src_row = if bottom_up {
+                    (height - 1 - y) * stride
+                } else {
+                    y * stride
+                };
                 let dst_row = y * width * 3;
                 for x in 0..width {
                     let s = src_row + x * 4;

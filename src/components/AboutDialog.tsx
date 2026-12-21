@@ -1,5 +1,6 @@
 import { Icon } from "@/components/Doodle";
 import { Logo } from "@/components/Logo";
+import { useUpdate } from "@/components/UpdateProvider";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -42,6 +43,33 @@ const FACTS: { icon: string; tint: string; text: string }[] = [
 ];
 
 export function AboutDialog({ open, onOpenChange, appInfo }: AboutDialogProps) {
+  const { state: updateState, checkForUpdate, installUpdate } = useUpdate();
+
+  const updateSummary = (() => {
+    switch (updateState.phase) {
+      case "checking":
+        return "Checking for updates…";
+      case "up-to-date":
+        return "You are on the latest version.";
+      case "available":
+        return updateState.info
+          ? `Version ${updateState.info.version} is available.`
+          : "An update is available.";
+      case "downloading":
+        return "Downloading the update…";
+      case "ready":
+        return updateState.info
+          ? `Version ${updateState.info.version} is ready to install.`
+          : "Update ready to install.";
+      case "installing":
+        return "Installing the update…";
+      case "error":
+        return updateState.error ?? "Could not check for updates.";
+      default:
+        return "Signed builds from GitHub Releases.";
+    }
+  })();
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
@@ -83,6 +111,48 @@ export function AboutDialog({ open, onOpenChange, appInfo }: AboutDialogProps) {
             <div className="mt-0.5 break-all font-mono">{appInfo.libraryDir}</div>
           </div>
         )}
+
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-sunken px-4 py-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs font-semibold text-ink">
+              <Icon name="download" size={15} className="text-cobalt" />
+              Updates
+            </div>
+            <p
+              className={`mt-0.5 text-[11px] leading-snug ${
+                updateState.phase === "error" ? "text-amber-light" : "text-ink-faint"
+              }`}
+            >
+              {updateSummary}
+            </p>
+          </div>
+          {updateState.phase === "ready" ? (
+            <Button
+              variant="success"
+              size="sm"
+              className="h-8 shrink-0 px-3.5"
+              onClick={() => void installUpdate()}
+            >
+              <Icon name="refresh-cw" size={15} />
+              Restart
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="h-8 shrink-0 px-3.5"
+              onClick={() => void checkForUpdate()}
+              disabled={updateState.phase === "checking" || updateState.phase === "downloading"}
+            >
+              <Icon
+                name="refresh-cw"
+                size={15}
+                className={updateState.phase === "checking" ? "animate-spin" : undefined}
+              />
+              Check
+            </Button>
+          )}
+        </div>
 
         <DialogFooter className="sm:justify-center">
           <DialogClose asChild>

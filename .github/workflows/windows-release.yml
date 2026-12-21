@@ -12,6 +12,9 @@ concurrency:
   group: windows-release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   build-and-release:
     name: Build NSIS installer and publish release
@@ -50,6 +53,7 @@ jobs:
         shell: pwsh
         run: |
           $required = @(
+            'images/logo.svg',
             'images/tapeete.png',
             'images/icon.png',
             'images/32x32.png',
@@ -68,13 +72,13 @@ jobs:
           Write-Host "images/ verified ($($required.Count) files):"
           Get-ChildItem images | Select-Object Name, Length | Format-Table -AutoSize
 
-      - name: Prepare ffmpeg sidecar if used (not required)
+      - name: Verify native media modules (no ffmpeg sidecar required)
         shell: pwsh
         run: |
           # First-frame extraction and playback are handled natively by Windows
           # Media Foundation (src-tauri/src/thumbnail.rs and wallpaper.rs), so the
           # app ships with no ffmpeg sidecar. If a sidecar is ever added under
-          # src-tauri/binaries/, verify it here before bundling.
+          # src-tauri/binaries/, it is bundled automatically.
           foreach ($f in @('src-tauri/src/thumbnail.rs', 'src-tauri/src/wallpaper.rs', 'src-tauri/src/desktop.rs')) {
             if (-not (Test-Path $f)) {
               Write-Error "Missing native media module: $f"
@@ -88,31 +92,106 @@ jobs:
             Write-Host 'No ffmpeg sidecar required: using native Windows Media Foundation.'
           }
 
+      - name: Verify updater signing key
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            Write-Error 'Missing TAURI_SIGNING_PRIVATE_KEY secret. Generate a key once with "npx tauri signer generate -w $env:USERPROFILE\.tauri\tapeete.key", then store it with "gh secret set TAURI_SIGNING_PRIVATE_KEY --body (Get-Content $env:USERPROFILE\.tauri\tapeete.key -Raw)". The matching public key is already committed in src-tauri/tauri.conf.json.'
+            exit 1
+          }
+
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Type-check and build frontend
         run: pnpm build
 
-      - name: Build Tauri app (NSIS .exe installer)
-        run: pnpm tauri build --bundles nsis
-
-      - name: Collect installer and checksum
+      - name: Set a monotonically increasing nightly version
         shell: pwsh
         run: |
-          $installers = Get-ChildItem -Path 'src-tauri/target/release/bundle/nsis' -Filter '*.exe' -ErrorAction SilentlyContinue
+          # Nightly builds share one tag line, so the patch component is the CI
+          # run number. That keeps every commit a strictly newer SemVer, which is
+          # what makes the updater see the next nightly as an update.
+          $conf = Get-Content 'src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json
+          $parts = $conf.version.Split('.')
+          $newVersion = "$($parts[0]).$($parts[1]).${{ github.run_number }}"
+          Write-Host "Nightly version: $newVersion"
+
+          $conf.version = $newVersion
+          $conf | ConvertTo-Json -Depth 32 | Set-Content 'src-tauri/tauri.conf.json' -Encoding utf8
+
+          $cargo = Get-Content 'src-tauri/Cargo.toml' -Raw
+          $cargo = $cargo -replace '(?m)^version = ".*"', "version = `"$newVersion`""
+          Set-Content 'src-tauri/Cargo.toml' $cargo -Encoding utf8
+
+          $pkg = Get-Content 'package.json' -Raw
+          $pkg = $pkg -replace '("version":\s*)"[^"]*"', "`$1`"$newVersion`""
+          Set-Content 'package.json' $pkg -Encoding utf8
+
+      - name: Build Tauri app (NSIS .exe installer + updater signature)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm tauri build --bundles nsis
+
+      - name: Collect installer, signature and checksum
+        shell: pwsh
+        run: |
+          $nsis = 'src-tauri/target/release/bundle/nsis'
+          $installers = Get-ChildItem -Path $nsis -Filter '*.exe' -ErrorAction SilentlyContinue
           if (-not $installers) {
-            Write-Error 'No NSIS installer was produced under src-tauri/target/release/bundle/nsis'
+            Write-Error "No NSIS installer was produced under $nsis"
             exit 1
           }
-          New-Item -ItemType Directory -Force -Path release | Out-Null
           $installer = $installers | Sort-Object Length -Descending | Select-Object -First 1
-          Copy-Item $installer.FullName "release/$($installer.Name)"
-          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
-          "$hash  $($installer.Name)" | Out-File -FilePath "release/$($installer.Name).sha256" -Encoding ascii
-          Get-ChildItem release | Select-Object Name, Length | Format-Table -AutoSize
+          $sigPath = "$($installer.FullName).sig"
+          if (-not (Test-Path $sigPath)) {
+            Write-Error "Missing updater signature: $sigPath (is createUpdaterArtifacts enabled and the key set?)"
+            exit 1
+          }
 
-      - name: Publish GitHub Release (nightly-${{ github.sha }})
+          New-Item -ItemType Directory -Force -Path 'release/assets' | Out-Null
+          Copy-Item $installer.FullName "release/assets/$($installer.Name)"
+          Copy-Item $sigPath "release/assets/$($installer.Name).sig"
+
+          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($installer.Name)" | Out-File -FilePath "release/assets/$($installer.Name).sha256" -Encoding ascii
+
+          $version = (Get-Content 'src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json).version
+          $signature = (Get-Content $sigPath -Raw).Trim()
+          $encodedName = [System.Uri]::EscapeDataString($installer.Name)
+          $pubDate = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+
+          function New-LatestJson([string]$tag) {
+            $url = "https://github.com/${{ github.repository }}/releases/download/$tag/$encodedName"
+            [ordered]@{
+              version  = $version
+              notes    = "Automated Windows build from commit ${{ github.sha }}."
+              pub_date = $pubDate
+              platforms = [ordered]@{
+                'windows-x86_64' = [ordered]@{
+                  signature = $signature
+                  url       = $url
+                }
+              }
+            } | ConvertTo-Json -Depth 6
+          }
+
+          New-Item -ItemType Directory -Force -Path 'release/nightly' | Out-Null
+          New-Item -ItemType Directory -Force -Path 'release/latest' | Out-Null
+          Copy-Item 'release/assets/*' 'release/nightly/' -Force
+          Copy-Item 'release/assets/*' 'release/latest/' -Force
+
+          New-LatestJson "nightly-${{ github.sha }}" | Set-Content 'release/nightly/latest.json' -Encoding utf8
+          New-LatestJson 'latest-windows'        | Set-Content 'release/latest/latest.json'  -Encoding utf8
+
+          Write-Host "Installer: $($installer.Name)"
+          Write-Host "Version:   $version"
+          Get-ChildItem release -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
+
+      - name: Publish nightly-${{ github.sha }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly-${{ github.sha }}
@@ -125,26 +204,45 @@ jobs:
             Automated Windows build of **MP4 Wallpaper Engine** from commit `${{ github.sha }}`.
 
             ### Assets
-            - NSIS installer `*.exe` - current-user install, no admin required
-            - Matching `*.sha256` checksum next to the installer
+            - NSIS installer `*.exe` — current-user install, no admin required
+            - Matching `*.sha256` checksum
+            - `*.exe.sig` updater signature + `latest.json` feed
 
             ### What is inside
             - Native Windows Media Foundation playback behind desktop icons (WorkerW)
-            - First-frame MP4 to JPEG preview via Media Foundation SourceReader
+            - First-frame MP4 to JPEG preview via Media Foundation SourceReader (upright)
             - Tray icon, autostart, fullscreen / lock / display-off / battery auto-pause
-            - No ffmpeg sidecar, no telemetry, fully offline
+            - Signed in-app auto-updater (checks and pre-downloads new nightlies)
+            - No ffmpeg sidecar, no telemetry, fully offline at runtime
 
             Built from `${{ github.ref_name }}` at `${{ github.sha }}`.
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          files: release/nightly/*
 
-      - name: Move latest-windows tag to this commit
+      - name: Remove previous latest-windows release
         if: github.ref == 'refs/heads/main'
+        continue-on-error: true
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f latest-windows ${{ github.sha }}
-          git push -f origin refs/tags/latest-windows
+        run: gh release delete latest-windows --yes --cleanup-tag
+
+      - name: Publish moving latest-windows release (updater feed)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-windows
+          name: MP4 Wallpaper Engine — latest Windows build
+          prerelease: false
+          draft: false
+          make_latest: true
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          body: |
+            Rolling Windows build of **MP4 Wallpaper Engine** (commit `${{ github.sha }}`).
+
+            Download the `*-setup.exe` installer below. The in-app auto-updater reads
+            `latest.json` from this release and verifies every download against the
+            Ed25519 public key baked into the app.
+
+            Prefer a frozen build? Every commit also gets its own `nightly-<sha>` release.
+          files: release/latest/*

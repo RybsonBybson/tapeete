@@ -2,6 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState, type MouseEvent } from "react";
 import { Icon } from "@/components/Doodle";
 import { Logo } from "@/components/Logo";
+import { useUpdate } from "@/components/UpdateProvider";
 import type { MonitorInfo, WallpaperStatus } from "@/lib/types";
 import { cn, statusSummary, targetDisplayName } from "@/lib/utils";
 import { Badge } from "./ui/badge";
@@ -80,6 +81,30 @@ function WindowButton({
 
 export function Titlebar({ status, monitors, onOpenSettings, onOpenAbout }: TitlebarProps) {
   const [maximized, setMaximized] = useState(false);
+  const { state: updateState } = useUpdate();
+
+  const updateNotice = (() => {
+    switch (updateState.phase) {
+      case "available":
+        return {
+          label: updateState.info ? `Update ${updateState.info.version}` : "Update",
+          icon: "download",
+          spin: false,
+        };
+      case "downloading":
+        return {
+          label: updateState.progress >= 0 ? `Update ${updateState.progress}%` : "Update",
+          icon: "download",
+          spin: false,
+        };
+      case "ready":
+        return { label: "Restart to update", icon: "check", spin: false };
+      case "installing":
+        return { label: "Installing…", icon: "refresh-cw", spin: true };
+      default:
+        return null;
+    }
+  })();
 
   useEffect(() => {
     let win: ReturnType<typeof getCurrentWindow>;
@@ -171,6 +196,24 @@ export function Titlebar({ status, monitors, onOpenSettings, onOpenAbout }: Titl
 
       <div className="flex items-center gap-2">
         <StatusPills status={status} monitors={monitors} />
+        {updateNotice && (
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title={updateNotice.label}
+            aria-label={updateNotice.label}
+            className="outline-none focus-visible:ring-2 focus-visible:ring-cobalt/70"
+          >
+            <Badge variant="cobalt" className="h-8 gap-1.5 px-3 text-xs">
+              <Icon
+                name={updateNotice.icon}
+                size={15}
+                className={updateNotice.spin ? "animate-spin" : undefined}
+              />
+              <span className="max-w-[150px] truncate">{updateNotice.label}</span>
+            </Badge>
+          </button>
+        )}
         <button
           type="button"
           aria-label="Open settings"

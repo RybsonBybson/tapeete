@@ -37,6 +37,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "category": "Utility",
     "shortDescription": "Lightweight live MP4 wallpaper engine for Windows",
     "longDescription": "MP4 Wallpaper Engine plays your own .mp4 videos as a live desktop wallpaper behind the Windows icons, using the native Media Foundation pipeline with no ffmpeg sidecar.",
@@ -51,6 +52,17 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": ["English"]
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ0MzlERkFDQTkxQ0YzQUYKUldTdjh4eXByTjg1UkEyZ05zYlJTYVpVQzVvY1dSSUFUNHVqNW44ekUwMzhCbzVBbndZaGtHTHIK",
+      "endpoints": [
+        "https://github.com/RybsonBybson/tapeete/releases/download/latest-windows/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

@@ -11,6 +11,7 @@ import { LibraryGrid } from "@/components/LibraryGrid";
 import { Logo } from "@/components/Logo";
 import { SettingsSheet } from "@/components/SettingsSheet";
 import { Titlebar } from "@/components/Titlebar";
+import { useUpdate } from "@/components/UpdateProvider";
 import { Toaster, toast } from "@/components/ui/sonner";
 import * as api from "@/lib/api";
 import {
@@ -51,6 +52,8 @@ export default function App() {
   const importingRef = useRef(false);
   const applyingRef = useRef<string | null>(null);
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const autoUpdateRanRef = useRef(false);
+  const { checkForUpdate, downloadUpdate } = useUpdate();
 
   const setConfig = useCallback((next: AppConfig) => {
     configRef.current = next;
@@ -149,6 +152,18 @@ export default function App() {
       alive = false;
     };
   }, [settingsOpen, setMonitors]);
+
+  /* ------------------------------------------------------------------ */
+  /*  Auto-update: check on launch and pre-download when enabled          */
+  /* ------------------------------------------------------------------ */
+  useEffect(() => {
+    if (!ready || !config?.autoUpdate || autoUpdateRanRef.current) return;
+    autoUpdateRanRef.current = true;
+    void (async () => {
+      const info = await checkForUpdate();
+      if (info) await downloadUpdate();
+    })();
+  }, [ready, config?.autoUpdate, checkForUpdate, downloadUpdate]);
 
   /* ------------------------------------------------------------------ */
   /*  Config persistence (serialized so the last change always wins)     */
@@ -456,6 +471,7 @@ export default function App() {
           onOpenChange={setSettingsOpen}
           config={config}
           monitors={monitors}
+          version={version}
           onUpdate={saveConfig}
           onVolumePreview={handleVolumePreview}
           onVolumeCommit={handleVolumeCommit}

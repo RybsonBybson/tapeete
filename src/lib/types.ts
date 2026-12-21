@@ -55,6 +55,7 @@ export interface AppConfig {
   pauseOnBattery: boolean;
   autostart: boolean;
   startMinimized: boolean;
+  autoUpdate: boolean;
   lastWallpaper: string | null;
 }
 
@@ -83,6 +84,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   pauseOnBattery: false,
   autostart: false,
   startMinimized: false,
+  autoUpdate: true,
   lastWallpaper: null,
 };
 

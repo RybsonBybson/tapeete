@@ -22,3 +22,12 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Build outputs
+release/
+src-tauri/target/
+
+# Updater signing keys — never commit the private key
+*.key
+*.key.pub
+.tauri/

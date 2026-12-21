@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { Icon } from "@/components/Doodle";
+import { useUpdate } from "@/components/UpdateProvider";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -21,6 +23,7 @@ interface SettingsSheetProps {
   onOpenChange: (open: boolean) => void;
   config: AppConfig;
   monitors: MonitorInfo[];
+  version: string;
   onUpdate: (patch: Partial<AppConfig>) => void;
   onVolumePreview: (volume: number) => void;
   onVolumeCommit: (volume: number) => void;
@@ -91,11 +94,144 @@ function IconButton({
   );
 }
 
+function UpdatesGroup({
+  version,
+  autoUpdate,
+  onAutoUpdateChange,
+}: {
+  version: string;
+  autoUpdate: boolean;
+  onAutoUpdateChange: (checked: boolean) => void;
+}) {
+  const { state, checkForUpdate, downloadUpdate, installUpdate } = useUpdate();
+  const busy =
+    state.phase === "checking" || state.phase === "downloading" || state.phase === "installing";
+  const info = state.info;
+  const showProgress =
+    state.phase === "downloading" || state.phase === "ready" || state.phase === "installing";
+
+  let summary = "Signed builds, delivered straight from GitHub Releases.";
+  if (state.phase === "checking") {
+    summary = "Checking GitHub Releases for a newer version…";
+  } else if (state.phase === "up-to-date") {
+    summary = "You are running the latest version.";
+  } else if (state.phase === "available" && info) {
+    summary = `Version ${info.version} is available (you have ${info.currentVersion}).`;
+  } else if (state.phase === "downloading") {
+    summary =
+      state.progress >= 0
+        ? `Downloading version ${info?.version ?? "update"}… ${state.progress}%`
+        : `Downloading version ${info?.version ?? "update"}…`;
+  } else if (state.phase === "ready" && info) {
+    summary = `Version ${info.version} is downloaded. Restart to apply it.`;
+  } else if (state.phase === "installing") {
+    summary = "Installing the update…";
+  } else if (state.phase === "error") {
+    summary = state.error ?? "Could not check for updates.";
+  }
+
+  const progressWidth = Math.max(0, Math.min(100, state.progress < 0 ? 35 : state.progress));
+
+  return (
+    <Group icon="download" title="Updates">
+      <Row
+        label="Auto-download updates"
+        htmlFor="setting-auto-update"
+        title="Check GitHub Releases on launch and download newer signed builds in the background."
+      >
+        <Switch
+          id="setting-auto-update"
+          checked={autoUpdate}
+          onCheckedChange={onAutoUpdateChange}
+        />
+      </Row>
+
+      <div className="space-y-3 py-3">
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-sm text-ink">Installed version</span>
+          <Badge variant="cobalt" className="h-6 px-2.5 tabular-nums">
+            v{version}
+          </Badge>
+        </div>
+
+        <p
+          className={cn(
+            "text-[11px] leading-relaxed",
+            state.phase === "error" ? "text-amber-light" : "text-ink-faint"
+          )}
+        >
+          {summary}
+        </p>
+
+        {showProgress && (
+          <div className="h-2 w-full overflow-hidden rounded-full bg-surface-3">
+            <div
+              className="h-full rounded-full bg-cobalt transition-[width] duration-200"
+              style={{ width: `${progressWidth}%` }}
+            />
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2 pt-0.5">
+          {(state.phase === "idle" ||
+            state.phase === "checking" ||
+            state.phase === "up-to-date" ||
+            state.phase === "error" ||
+            state.phase === "available") && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="h-8 px-3.5"
+              onClick={() => void checkForUpdate()}
+              disabled={busy}
+            >
+              <Icon
+                name="refresh-cw"
+                size={15}
+                className={state.phase === "checking" ? "animate-spin" : undefined}
+              />
+              Check for updates
+            </Button>
+          )}
+
+          {state.phase === "available" && (
+            <Button size="sm" className="h-8 px-3.5" onClick={() => void downloadUpdate()} disabled={busy}>
+              <Icon name="download" size={15} />
+              Download{info ? ` v${info.version}` : ""}
+            </Button>
+          )}
+
+          {state.phase === "ready" && (
+            <Button
+              variant="success"
+              size="sm"
+              className="h-8 px-3.5"
+              onClick={() => void installUpdate()}
+              disabled={busy}
+            >
+              <Icon name="refresh-cw" size={15} />
+              Restart &amp; install
+            </Button>
+          )}
+
+          {(state.phase === "downloading" || state.phase === "installing") && (
+            <Button variant="secondary" size="sm" className="h-8 px-3.5" disabled>
+              <Icon name="refresh-cw" size={15} className="animate-spin" />
+              {state.phase === "installing" ? "Installing…" : "Downloading…"}
+            </Button>
+          )}
+        </div>
+      </div>
+    </Group>
+  );
+}
+
 export function SettingsSheet({
   open,
   onOpenChange,
   config,
   monitors,
+  version,
   onUpdate,
   onVolumePreview,
   onVolumeCommit,
@@ -318,6 +454,12 @@ export function SettingsSheet({
                 />
               </Row>
             </Group>
+
+            <UpdatesGroup
+              version={version}
+              autoUpdate={config.autoUpdate}
+              onAutoUpdateChange={(checked) => onUpdate({ autoUpdate: checked })}
+            />
           </div>
         </ScrollArea>
 
