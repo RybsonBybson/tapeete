@@ -233,8 +233,8 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
           </Badge>
         </div>
         <p className="mt-2 max-w-2xl text-sm text-ink-muted">
-          Search free stock clips from Mixkit and Coverr. Download one and it starts playing on your
-          desktop right away.
+          Search free clips from Mixkit, Coverr, DesktopHut and LiveWallpapers4Free. Download one and
+          it starts playing on your desktop right away.
         </p>
       </div>
 
@@ -360,7 +360,7 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
             </p>
             <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-faint">
               <Icon name="videocam" size={13} />
-              Mixkit · Coverr · hover a tile for a preview
+              4 sources · hover a tile for a preview
             </span>
           </div>
 
@@ -420,7 +420,8 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
       <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-[11px] text-ink-faint">
         <span className="inline-flex items-center gap-2">
           <Icon name="shield-check" size={13} />
-          Free stock clips from Mixkit and Coverr. Downloads stay in your local library.
+          Clips come from Mixkit, Coverr, DesktopHut and LiveWallpapers4Free. DesktopHut MP4s are
+          720p preview clips; downloads stay in your local library.
         </span>
         <span>Check each source&apos;s license before commercial use.</span>
       </p>
@@ -520,7 +521,13 @@ function DiscoverCard({
             <span
               className={cn(
                 "h-1.5 w-1.5 rounded-full",
-                item.source === "Mixkit" ? "bg-emerald" : "bg-cobalt"
+                item.source === "Mixkit"
+                  ? "bg-emerald"
+                  : item.source === "Coverr"
+                    ? "bg-cobalt"
+                    : item.source === "DesktopHut"
+                      ? "bg-amber"
+                      : "bg-coral"
               )}
             />
             {item.source}

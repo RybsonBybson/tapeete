@@ -1,11 +1,13 @@
-//! Discover tab backend: searches free MP4 stock-video sites (Mixkit, Coverr)
-//! and downloads a chosen clip straight into the managed library, then starts
-//! it live through the normal import/apply flow.
+//! Discover tab backend: searches free video wallpaper sites (Mixkit, Coverr,
+//! DesktopHut, LiveWallpapers4Free) and downloads a chosen MP4 straight into
+//! the managed library, then starts it live through the normal import/apply
+//! flow.
 
 use crate::models::WallpaperItem;
 use crate::{actions, state::AppState};
 use regex::Regex;
 use serde::Serialize;
+use serde_json::Value;
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -27,7 +29,8 @@ pub struct DiscoverItem {
     pub id: String,
     pub title: String,
     pub description: String,
-    /// Human-readable source name ("Mixkit" / "Coverr").
+    /// Human-readable source name ("Mixkit" / "Coverr" / "DesktopHut" /
+    /// "LiveWallpapers4Free").
     pub source: String,
     pub thumbnail_url: String,
     /// Short low-res MP4 used for hover previews in the UI.
@@ -75,49 +78,70 @@ fn http_client() -> Result<&'static reqwest::Client, String> {
         .map_err(|e| e.clone())
 }
 
-async fn fetch_html(client: &reqwest::Client, url: reqwest::Url) -> Result<String, String> {
+fn site_root(host: &str) -> &'static str {
+    match host {
+        "coverr.co" | "www.coverr.co" | "cdn.coverr.co" => "https://coverr.co/",
+        "desktophut.com" | "www.desktophut.com" | "media.desktophut.com" => {
+            "https://www.desktophut.com/"
+        }
+        "livewallpapers4free.com" | "www.livewallpapers4free.com" => {
+            "https://livewallpapers4free.com/"
+        }
+        _ => "https://mixkit.co/",
+    }
+}
+
+async fn fetch_text(
+    client: &reqwest::Client,
+    url: reqwest::Url,
+    accept: &str,
+) -> Result<(u16, String), String> {
     let mut attempt = 0u32;
     loop {
-        let url_host = url.host_str().unwrap_or_default().to_string();
+        let referer = site_root(url.host_str().unwrap_or_default());
         let response = client
             .get(url.clone())
             .timeout(Duration::from_secs(SEARCH_TIMEOUT_SECS))
-            .header(
-                reqwest::header::ACCEPT,
-                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            )
+            .header(reqwest::header::ACCEPT, accept)
             .header(reqwest::header::ACCEPT_LANGUAGE, "en-US,en;q=0.9")
-            .header(
-                reqwest::header::REFERER,
-                if url_host.ends_with("coverr.co") {
-                    "https://coverr.co/"
-                } else {
-                    "https://mixkit.co/"
-                },
-            )
+            .header(reqwest::header::REFERER, referer)
             .send()
             .await
             .map_err(|e| format!("request failed: {e}"))?;
         let status = response.status();
+        let code = status.as_u16();
         if status.is_success() {
-            return response
+            let body = response
                 .text()
                 .await
-                .map_err(|e| format!("could not read the response: {e}"));
+                .map_err(|e| format!("could not read the response: {e}"))?;
+            return Ok((code, body));
         }
 
         // Mixkit occasionally answers the first request in a session with 403
-        // and rate-limits bursts with 429; a short backoff fixes both.
-        let retryable = matches!(
-            status.as_u16(),
-            403 | 408 | 425 | 429 | 500 | 502 | 503 | 504
-        );
+        // and some sources rate-limit bursts with 429; a short backoff fixes both.
+        let retryable = matches!(code, 403 | 408 | 425 | 429 | 500 | 502 | 503 | 504);
         if retryable && attempt < 3 {
             attempt += 1;
             tokio::time::sleep(Duration::from_millis(450 * u64::from(attempt))).await;
             continue;
         }
-        return Err(format!("the site answered HTTP {}", status.as_u16()));
+        let body = response.text().await.unwrap_or_default();
+        return Ok((code, body));
+    }
+}
+
+async fn fetch_html(client: &reqwest::Client, url: reqwest::Url) -> Result<String, String> {
+    let (code, body) = fetch_text(
+        client,
+        url,
+        "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    )
+    .await?;
+    if (200..300).contains(&code) {
+        Ok(body)
+    } else {
+        Err(format!("the site answered HTTP {code}"))
     }
 }
 
@@ -176,6 +200,38 @@ static COVERR_ALT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?s)<img[^>]*alt="([^"]*)""#).expect("coverr alt regex")
 });
 
+static DESKTOPHUT_CARD_START: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"<a href="([^"]+)" class="wallpaper-card""#).expect("desktophut card regex")
+});
+static DESKTOPHUT_CARD_TITLE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?s)<h3[^>]*class="[^"]*card-title[^"]*"[^>]*>\s*(.*?)\s*</h3>"#)
+        .expect("desktophut title regex")
+});
+static DESKTOPHUT_CARD_ATTR_TITLE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"wallpaper-card"[^>]*title="([^"]*)""#).expect("desktophut attr title regex")
+});
+static DESKTOPHUT_IMG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?s)<img[^>]*\bsrc="([^"]+)""#).expect("desktophut img regex")
+});
+static DESKTOPHUT_PREVIEW: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?s)<video[^>]*\bdata-src="([^"]+)""#).expect("desktophut preview regex")
+});
+static DESKTOPHUT_RES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?s)<span[^>]*class="[^"]*badge-res[^"]*"[^>]*>\s*(.*?)\s*</span>"#)
+        .expect("desktophut res regex")
+});
+static DESKTOPHUT_PLAYER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?is)<source\b[^>]*\bsrc="(https://media\.desktophut\.com/previews/[^"]+\.mp4)""#)
+        .expect("desktophut player regex")
+});
+
+static LW_DOWNLOAD_LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?is)<a\b[^>]*\bhref="(https://livewallpapers4free\.com/download/\d+/?)[^"]*"[^>]*>(.*?)</a>"#,
+    )
+    .expect("livewallpapers4free download regex")
+});
+
 async fn fetch_mixkit(
     client: &reqwest::Client,
     query: &str,
@@ -199,6 +255,59 @@ async fn fetch_coverr(client: &reqwest::Client, query: &str) -> Result<Vec<Disco
     url.query_pairs_mut().append_pair("q", query);
     let html = fetch_html(client, url).await?;
     Ok(parse_coverr(&html))
+}
+
+async fn fetch_desktophut(
+    client: &reqwest::Client,
+    query: &str,
+    page: u32,
+) -> Result<Vec<DiscoverItem>, String> {
+    let mut slug = slugify(query);
+    if slug.is_empty() {
+        slug = "abstract".to_string();
+    }
+    let mut url = reqwest::Url::parse("https://www.desktophut.com/search")
+        .map_err(|e| format!("bad source URL: {e}"))?;
+    url.path_segments_mut()
+        .map_err(|_| "bad source URL path".to_string())?
+        .push(&slug);
+    url.query_pairs_mut().append_pair("page", &page.to_string());
+    let html = fetch_html(client, url).await?;
+    Ok(parse_desktophut(&html))
+}
+
+async fn fetch_livewallpapers(
+    client: &reqwest::Client,
+    query: &str,
+    page: u32,
+) -> Result<Vec<DiscoverItem>, String> {
+    let search = if query.trim().is_empty() {
+        "abstract"
+    } else {
+        query.trim()
+    };
+    let mut url = reqwest::Url::parse("https://livewallpapers4free.com/wp-json/wp/v2/posts")
+        .map_err(|e| format!("bad source URL: {e}"))?;
+    url.query_pairs_mut()
+        .append_pair("search", search)
+        .append_pair("page", &page.to_string())
+        .append_pair("per_page", "12")
+        .append_pair("orderby", "relevance")
+        .append_pair("_embed", "wp:featuredmedia")
+        .append_pair("_fields", "id,slug,link,title,content,featured_media,_links,_embedded");
+    let (code, body) = fetch_text(
+        client,
+        url,
+        "application/json, text/plain;q=0.9, */*;q=0.8",
+    )
+    .await?;
+    if (200..300).contains(&code) {
+        return parse_livewallpapers(&body);
+    }
+    if code == 400 && body.contains("rest_post_invalid_page_number") {
+        return Ok(Vec::new());
+    }
+    Err(format!("the site answered HTTP {code}"))
 }
 
 fn parse_mixkit(html: &str) -> Vec<DiscoverItem> {
@@ -327,19 +436,224 @@ fn parse_coverr(html: &str) -> Vec<DiscoverItem> {
     items
 }
 
-fn interleave(a: Vec<DiscoverItem>, b: Vec<DiscoverItem>) -> Vec<DiscoverItem> {
-    let mut out = Vec::with_capacity(a.len() + b.len());
-    let mut ai = a.into_iter();
-    let mut bi = b.into_iter();
+fn parse_desktophut(html: &str) -> Vec<DiscoverItem> {
+    let starts: Vec<(usize, String)> = DESKTOPHUT_CARD_START
+        .captures_iter(html)
+        .filter_map(|caps| {
+            let start = caps.get(0)?.start();
+            Some((start, caps.get(1)?.as_str().to_string()))
+        })
+        .collect();
+
+    let mut items = Vec::new();
+    let mut seen = HashSet::new();
+    for (index, (start, href)) in starts.iter().enumerate() {
+        let end = starts
+            .get(index + 1)
+            .map(|(next_start, _)| *next_start)
+            .unwrap_or(html.len());
+        let card = &html[*start..end];
+        let href = href.trim();
+        let candidate = if href.starts_with("https://") {
+            href.to_string()
+        } else if href.starts_with("http://") {
+            href.replacen("http://", "https://", 1)
+        } else if href.starts_with('/') {
+            format!("https://www.desktophut.com{href}")
+        } else {
+            format!("https://www.desktophut.com/{href}")
+        };
+        let Ok(page_url) = reqwest::Url::parse(&candidate) else {
+            continue;
+        };
+        if page_url.scheme() != "https"
+            || !matches!(
+                page_url.host_str(),
+                Some("www.desktophut.com" | "desktophut.com")
+            )
+        {
+            continue;
+        }
+        let slug = page_url.path().trim_matches('/').to_string();
+        if slug.is_empty() {
+            continue;
+        }
+        let id = format!("desktophut:{slug}");
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+
+        let title = first_capture(&DESKTOPHUT_CARD_TITLE, card)
+            .or_else(|| first_capture(&DESKTOPHUT_CARD_ATTR_TITLE, card))
+            .map(|s| clean_text(&s))
+            .map(|s| {
+                s.trim_end_matches(" — animated wallpaper")
+                    .trim_end_matches(" - animated wallpaper")
+                    .trim()
+                    .to_string()
+            })
+            .unwrap_or_default();
+        if title.is_empty() {
+            continue;
+        }
+        let Some(thumbnail_url) = first_capture(&DESKTOPHUT_IMG, card)
+            .map(|s| decode_entities(s.trim()))
+            .filter(|s| s.starts_with("https://"))
+        else {
+            continue;
+        };
+        let preview_url = first_capture(&DESKTOPHUT_PREVIEW, card)
+            .map(|s| decode_entities(s.trim()))
+            .filter(|s| {
+                s.starts_with("https://") && s.to_ascii_lowercase().ends_with(".mp4")
+            })
+            .unwrap_or_default();
+        let res_label = first_capture(&DESKTOPHUT_RES, card)
+            .map(|s| clean_text(&s))
+            .unwrap_or_default();
+        let description = if res_label.is_empty() {
+            "Wallpaper Engine scene · MP4 is the 720p web preview".to_string()
+        } else {
+            format!("Wallpaper Engine scene ({res_label}) · MP4 is the 720p web preview")
+        };
+
+        let page_url = page_url.to_string();
+        items.push(DiscoverItem {
+            id,
+            title,
+            description,
+            source: "DesktopHut".to_string(),
+            thumbnail_url,
+            preview_url,
+            download_url: page_url.clone(),
+            page_url,
+            quality: "720p".to_string(),
+        });
+    }
+    items
+}
+
+fn parse_livewallpapers(json: &str) -> Result<Vec<DiscoverItem>, String> {
+    let value: Value = serde_json::from_str(json)
+        .map_err(|_| "the site returned an unexpected response".to_string())?;
+    let Some(posts) = value.as_array() else {
+        return Err("the site returned an unexpected response".to_string());
+    };
+
+    let mut items = Vec::new();
+    let mut seen = HashSet::new();
+    for post in posts {
+        let Some(slug) = post.get("slug").and_then(Value::as_str) else {
+            continue;
+        };
+        if slug.is_empty() {
+            continue;
+        }
+        let id = format!("lw4free:{slug}");
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let Some(link) = post.get("link").and_then(Value::as_str) else {
+            continue;
+        };
+        let Ok(page_url) = reqwest::Url::parse(link) else {
+            continue;
+        };
+        if page_url.scheme() != "https"
+            || !matches!(
+                page_url.host_str(),
+                Some("livewallpapers4free.com" | "www.livewallpapers4free.com")
+            )
+        {
+            continue;
+        }
+        let title = post
+            .pointer("/title/rendered")
+            .and_then(Value::as_str)
+            .map(clean_text)
+            .unwrap_or_default();
+        if title.is_empty() {
+            continue;
+        }
+
+        let content = post
+            .pointer("/content/rendered")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let mut first_link: Option<String> = None;
+        let mut hd_link: Option<String> = None;
+        for caps in LW_DOWNLOAD_LINK.captures_iter(content) {
+            let href = decode_entities(caps[1].trim());
+            let text = caps[2].to_ascii_lowercase();
+            if first_link.is_none() && text.contains(".mp4") {
+                first_link = Some(href.clone());
+            }
+            if hd_link.is_none() && text.contains("hd-live") {
+                hd_link = Some(href);
+            }
+        }
+        let Some(download_url) = hd_link.or(first_link) else {
+            continue;
+        };
+        let Some(thumbnail_url) = lw_thumbnail(post) else {
+            continue;
+        };
+
+        items.push(DiscoverItem {
+            id,
+            title,
+            description: String::new(),
+            source: "LiveWallpapers4Free".to_string(),
+            thumbnail_url,
+            // The inline clip on that site is often HEVC, which WebView2 may not
+            // decode; show the still thumbnail instead of a broken preview.
+            preview_url: String::new(),
+            download_url,
+            page_url: page_url.to_string(),
+            quality: "1080p".to_string(),
+        });
+    }
+    Ok(items)
+}
+
+fn lw_thumbnail(post: &Value) -> Option<String> {
+    let media = post
+        .get("_embedded")?
+        .get("wp:featuredmedia")?
+        .get(0)?;
+    if let Some(sizes) = media.pointer("/media_details/sizes") {
+        for key in ["medium_large", "enjoyvideo_post_thumb", "large"] {
+            if let Some(url) = sizes
+                .get(key)
+                .and_then(|size| size.get("source_url"))
+                .and_then(Value::as_str)
+            {
+                let url = decode_entities(url.trim());
+                if url.starts_with("https://") {
+                    return Some(url);
+                }
+            }
+        }
+    }
+    media
+        .get("source_url")
+        .and_then(Value::as_str)
+        .map(|url| decode_entities(url.trim()))
+        .filter(|url| url.starts_with("https://"))
+}
+
+fn interleave(lists: Vec<Vec<DiscoverItem>>) -> Vec<DiscoverItem> {
+    let total: usize = lists.iter().map(Vec::len).sum();
+    let mut out = Vec::with_capacity(total);
+    let mut iters: Vec<std::vec::IntoIter<DiscoverItem>> =
+        lists.into_iter().map(Vec::into_iter).collect();
     loop {
         let mut pushed = false;
-        if let Some(item) = ai.next() {
-            out.push(item);
-            pushed = true;
-        }
-        if let Some(item) = bi.next() {
-            out.push(item);
-            pushed = true;
+        for iter in &mut iters {
+            if let Some(item) = iter.next() {
+                out.push(item);
+                pushed = true;
+            }
         }
         if !pushed {
             break;
@@ -352,6 +666,21 @@ fn interleave(a: Vec<DiscoverItem>, b: Vec<DiscoverItem>) -> Vec<DiscoverItem> {
 /*  Public API                                                         */
 /* ------------------------------------------------------------------ */
 
+fn push_source(
+    result: Result<Vec<DiscoverItem>, String>,
+    name: &str,
+    errors: &mut Vec<String>,
+    lists: &mut Vec<Vec<DiscoverItem>>,
+) {
+    match result {
+        Ok(mut items) => {
+            items.truncate(PAGE_SIZE);
+            lists.push(items);
+        }
+        Err(err) => errors.push(format!("{name}: {err}")),
+    }
+}
+
 pub async fn search(query: &str, page: u32) -> Result<Vec<DiscoverItem>, String> {
     let page = page.clamp(1, MAX_PAGE);
     let trimmed = query.trim();
@@ -359,40 +688,41 @@ pub async fn search(query: &str, page: u32) -> Result<Vec<DiscoverItem>, String>
     let client = http_client()?;
 
     let mut errors = Vec::new();
-    let mut items = Vec::new();
+    let mut lists = Vec::new();
 
     if page == 1 {
-        let (mixkit, coverr) = tokio::join!(
+        let (mixkit, coverr, desktophut, livewallpapers) = tokio::join!(
             fetch_mixkit(client, query, page),
-            fetch_coverr(client, query)
+            fetch_coverr(client, query),
+            fetch_desktophut(client, query, page),
+            fetch_livewallpapers(client, query, page)
         );
-        let mut mixkit_items = match mixkit {
-            Ok(items) => items,
-            Err(err) => {
-                errors.push(format!("Mixkit: {err}"));
-                Vec::new()
-            }
-        };
-        let mut coverr_items = match coverr {
-            Ok(items) => items,
-            Err(err) => {
-                errors.push(format!("Coverr: {err}"));
-                Vec::new()
-            }
-        };
-        mixkit_items.truncate(PAGE_SIZE);
-        coverr_items.truncate(PAGE_SIZE);
-        items = interleave(mixkit_items, coverr_items);
+        push_source(mixkit, "Mixkit", &mut errors, &mut lists);
+        push_source(coverr, "Coverr", &mut errors, &mut lists);
+        push_source(desktophut, "DesktopHut", &mut errors, &mut lists);
+        push_source(
+            livewallpapers,
+            "LiveWallpapers4Free",
+            &mut errors,
+            &mut lists,
+        );
     } else {
-        match fetch_mixkit(client, query, page).await {
-            Ok(mut mixkit_items) => {
-                mixkit_items.truncate(PAGE_SIZE);
-                items = mixkit_items;
-            }
-            Err(err) => errors.push(format!("Mixkit: {err}")),
-        }
+        let (mixkit, desktophut, livewallpapers) = tokio::join!(
+            fetch_mixkit(client, query, page),
+            fetch_desktophut(client, query, page),
+            fetch_livewallpapers(client, query, page)
+        );
+        push_source(mixkit, "Mixkit", &mut errors, &mut lists);
+        push_source(desktophut, "DesktopHut", &mut errors, &mut lists);
+        push_source(
+            livewallpapers,
+            "LiveWallpapers4Free",
+            &mut errors,
+            &mut lists,
+        );
     }
 
+    let mut items = interleave(lists);
     if items.is_empty() && !errors.is_empty() {
         return Err(errors.join(" · "));
     }
@@ -408,9 +738,16 @@ pub async fn download_and_apply(
     raw_url: &str,
     raw_title: &str,
 ) -> Result<WallpaperItem, String> {
-    let url = validate_download_url(raw_url)?;
+    let parsed = parse_https_url(raw_url)?;
     let title = clean_title(raw_title);
     let client = http_client()?;
+    let resolved = if is_desktophut_page(&parsed) {
+        resolve_desktophut(client, &parsed).await?
+    } else {
+        parsed
+    };
+    validate_delivery_url(&resolved)?;
+    let url = resolved;
 
     let tmp_root = app
         .state::<AppState>()
@@ -456,7 +793,14 @@ pub fn open_source(raw_url: &str) -> Result<(), String> {
     let host = url.host_str().unwrap_or_default();
     if !matches!(
         host,
-        "mixkit.co" | "www.mixkit.co" | "coverr.co" | "www.coverr.co"
+        "mixkit.co"
+            | "www.mixkit.co"
+            | "coverr.co"
+            | "www.coverr.co"
+            | "desktophut.com"
+            | "www.desktophut.com"
+            | "livewallpapers4free.com"
+            | "www.livewallpapers4free.com"
     ) {
         return Err("That source link is not allowed".to_string());
     }
@@ -480,7 +824,7 @@ pub fn open_source(raw_url: &str) -> Result<(), String> {
 /*  Download helpers                                                   */
 /* ------------------------------------------------------------------ */
 
-fn validate_download_url(raw: &str) -> Result<reqwest::Url, String> {
+fn parse_https_url(raw: &str) -> Result<reqwest::Url, String> {
     let url = reqwest::Url::parse(raw).map_err(|_| "Invalid download link".to_string())?;
     if url.scheme() != "https" {
         return Err("Only HTTPS downloads are allowed".to_string());
@@ -491,18 +835,79 @@ fn validate_download_url(raw: &str) -> Result<reqwest::Url, String> {
     if url.port().is_some_and(|port| port != 443) {
         return Err("Invalid download link".to_string());
     }
-    let host = url.host_str().ok_or_else(|| "Invalid download link".to_string())?;
-    if !matches!(host, "assets.mixkit.co" | "cdn.coverr.co") {
-        return Err("That download source is not supported".to_string());
-    }
-    if !url.path().to_ascii_lowercase().ends_with(".mp4") {
-        return Err("Only MP4 videos can be downloaded".to_string());
+    Ok(url)
+}
+
+fn is_desktophut_page(url: &reqwest::Url) -> bool {
+    matches!(
+        url.host_str(),
+        Some("www.desktophut.com" | "desktophut.com")
+    ) && !url.path().to_ascii_lowercase().ends_with(".mp4")
+}
+
+async fn resolve_desktophut(
+    client: &reqwest::Client,
+    page: &reqwest::Url,
+) -> Result<reqwest::Url, String> {
+    let html = fetch_html(client, page.clone())
+        .await
+        .map_err(|e| format!("Could not read the DesktopHut page: {e}"))?;
+    let Some(player) = first_capture(&DESKTOPHUT_PLAYER, &html) else {
+        return Err("That DesktopHut page has no downloadable MP4 preview".to_string());
+    };
+    let url = parse_https_url(&decode_entities(player.trim()))?;
+    if url.host_str() != Some("media.desktophut.com")
+        || !url.path().to_ascii_lowercase().ends_with(".mp4")
+    {
+        return Err("That DesktopHut page points to an unsupported video link".to_string());
     }
     Ok(url)
 }
 
 fn is_allowed_download_host(host: &str) -> bool {
-    matches!(host, "assets.mixkit.co" | "cdn.coverr.co")
+    matches!(
+        host,
+        "assets.mixkit.co"
+            | "cdn.coverr.co"
+            | "media.desktophut.com"
+            | "livewallpapers4free.com"
+            | "www.livewallpapers4free.com"
+    )
+}
+
+fn is_lw_download_path(path: &str) -> bool {
+    let trimmed = path.trim_end_matches('/');
+    let Some(rest) = trimmed.strip_prefix("/download/") else {
+        return false;
+    };
+    !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit())
+}
+
+fn validate_delivery_url(url: &reqwest::Url) -> Result<(), String> {
+    if url.scheme() != "https" {
+        return Err("Only HTTPS downloads are allowed".to_string());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("Invalid download link".to_string());
+    }
+    if url.port().is_some_and(|port| port != 443) {
+        return Err("Invalid download link".to_string());
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| "Invalid download link".to_string())?;
+    if !is_allowed_download_host(host) {
+        return Err("That download source is not supported".to_string());
+    }
+    let path = url.path().to_ascii_lowercase();
+    let is_lw_host = matches!(
+        host,
+        "livewallpapers4free.com" | "www.livewallpapers4free.com"
+    );
+    if !path.ends_with(".mp4") && !(is_lw_host && is_lw_download_path(&path)) {
+        return Err("Only MP4 videos can be downloaded".to_string());
+    }
+    Ok(())
 }
 
 async fn download_to_file(
@@ -512,11 +917,7 @@ async fn download_to_file(
     dest: &Path,
     id: &str,
 ) -> Result<(), String> {
-    let referer = if url.host_str() == Some("cdn.coverr.co") {
-        "https://coverr.co/"
-    } else {
-        "https://mixkit.co/"
-    };
+    let referer = site_root(url.host_str().unwrap_or_default());
 
     let mut response = client
         .get(url.clone())
@@ -768,11 +1169,115 @@ mod tests {
     }
 
     #[test]
+    fn parses_desktophut_cards() {
+        let html = r#"
+          <a href="/cyberpunk-2077-game-background-anzh" class="wallpaper-card" title="Cyberpunk 2077 Game Background — animated wallpaper">
+            <img src="https://www.desktophut.com/images/8YeurxgyBQ-cyberpunk-2077-game-background.webp" width="480" height="270" alt="preview">
+            <video class="card-preview-video" muted loop playsinline preload="none" data-src="https://media.desktophut.com/previews/8YeurxgyBQ-cyberpunk-2077-game-background-preview.mp4"></video>
+            <span class="badge-res">3840x2160</span>
+            <h3 class="card-title">Cyberpunk 2077 Game Background</h3>
+          </a>
+          <a href="/Doom-Slayer-in-Flames-Live-Wallpaper-pw1j" class="wallpaper-card" title="Doom Slayer in Flames Live Wallpaper — animated wallpaper">
+            <img src="https://www.desktophut.com/images/abc-doom.webp">
+            <h3 class="card-title">Doom Slayer in Flames Live Wallpaper</h3>
+          </a>
+        "#;
+        let items = parse_desktophut(html);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].id, "desktophut:cyberpunk-2077-game-background-anzh");
+        assert_eq!(items[0].title, "Cyberpunk 2077 Game Background");
+        assert_eq!(items[0].source, "DesktopHut");
+        assert_eq!(items[0].quality, "720p");
+        assert_eq!(
+            items[0].thumbnail_url,
+            "https://www.desktophut.com/images/8YeurxgyBQ-cyberpunk-2077-game-background.webp"
+        );
+        assert_eq!(
+            items[0].preview_url,
+            "https://media.desktophut.com/previews/8YeurxgyBQ-cyberpunk-2077-game-background-preview.mp4"
+        );
+        assert_eq!(
+            items[0].download_url,
+            "https://www.desktophut.com/cyberpunk-2077-game-background-anzh"
+        );
+        assert_eq!(items[0].page_url, items[0].download_url);
+        assert!(items[0].description.contains("3840x2160"));
+        assert_eq!(items[1].preview_url, "");
+
+        let detail = r#"<video id="nativePlayer"><source src="https://media.desktophut.com/previews/doom-slayer-in-flames-live-wallpaper-pw1j-player.mp4" type="video/mp4"></video>"#;
+        assert_eq!(
+            first_capture(&DESKTOPHUT_PLAYER, detail).as_deref(),
+            Some("https://media.desktophut.com/previews/doom-slayer-in-flames-live-wallpaper-pw1j-player.mp4")
+        );
+    }
+
+    #[test]
+    fn parses_livewallpapers_posts() {
+        let body = serde_json::json!([
+            {
+                "id": 1,
+                "slug": "crash-bandicoot-game",
+                "link": "https://livewallpapers4free.com/crash-bandicoot-game/",
+                "title": { "rendered": "Crash Bandicoot &#8211; Mascot" },
+                "content": { "rendered": "<a class=\"dlm-download-link\" href=\"https://livewallpapers4free.com/download/10/\">crash-4k-live.mp4</a> <a class=\"dlm-download-link\" href=\"https://livewallpapers4free.com/download/11/\">crash-HD-live.mp4 ( 10 downloads )</a>" },
+                "_embedded": {
+                    "wp:featuredmedia": [{
+                        "source_url": "https://livewallpapers4free.com/full.jpg",
+                        "media_details": {
+                            "sizes": {
+                                "medium_large": { "source_url": "https://livewallpapers4free.com/thumb-768.jpg" }
+                            }
+                        }
+                    }]
+                }
+            },
+            {
+                "id": 2,
+                "slug": "no-link",
+                "link": "https://livewallpapers4free.com/no-link/",
+                "title": { "rendered": "No link" },
+                "content": { "rendered": "" },
+                "_embedded": {
+                    "wp:featuredmedia": [{ "source_url": "https://livewallpapers4free.com/no.jpg" }]
+                }
+            }
+        ]);
+        let items = parse_livewallpapers(&body.to_string()).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "lw4free:crash-bandicoot-game");
+        assert_eq!(items[0].title, "Crash Bandicoot – Mascot");
+        assert_eq!(items[0].source, "LiveWallpapers4Free");
+        assert_eq!(items[0].quality, "1080p");
+        assert_eq!(items[0].thumbnail_url, "https://livewallpapers4free.com/thumb-768.jpg");
+        assert_eq!(items[0].preview_url, "");
+        assert_eq!(items[0].download_url, "https://livewallpapers4free.com/download/11/");
+        assert_eq!(items[0].page_url, "https://livewallpapers4free.com/crash-bandicoot-game/");
+        assert!(parse_livewallpapers("[]").unwrap().is_empty());
+        assert!(parse_livewallpapers("not json").is_err());
+    }
+
+    #[test]
     fn validates_download_hosts() {
-        assert!(validate_download_url("https://assets.mixkit.co/videos/1/1-720.mp4").is_ok());
-        assert!(validate_download_url("https://cdn.coverr.co/videos/x/1080p.mp4").is_ok());
-        assert!(validate_download_url("http://assets.mixkit.co/videos/1/1-720.mp4").is_err());
-        assert!(validate_download_url("https://evil.example/x.mp4").is_err());
-        assert!(validate_download_url("https://assets.mixkit.co/videos/1/1-720.txt").is_err());
+        let acceptable = |raw: &str| {
+            parse_https_url(raw)
+                .and_then(|url| validate_delivery_url(&url).map(|_| url))
+                .is_ok()
+        };
+        assert!(acceptable("https://assets.mixkit.co/videos/1/1-720.mp4"));
+        assert!(acceptable("https://cdn.coverr.co/videos/x/1080p.mp4"));
+        assert!(acceptable("https://media.desktophut.com/previews/doom-slayer-player.mp4"));
+        assert!(acceptable("https://livewallpapers4free.com/download/22155/"));
+        assert!(acceptable("https://livewallpapers4free.com/wp-content/uploads/2024/11/x.mp4"));
+        assert!(!acceptable("http://assets.mixkit.co/videos/1/1-720.mp4"));
+        assert!(!acceptable("https://evil.example/x.mp4"));
+        assert!(!acceptable("https://assets.mixkit.co/videos/1/1-720.txt"));
+        assert!(!acceptable("https://livewallpapers4free.com/download/abc/"));
+        assert!(!acceptable("https://livewallpapers4free.com/download/.."));
+        assert!(is_desktophut_page(
+            &parse_https_url("https://www.desktophut.com/cyberpunk-2077-game-background-anzh").unwrap()
+        ));
+        assert!(!is_desktophut_page(
+            &parse_https_url("https://media.desktophut.com/previews/x-player.mp4").unwrap()
+        ));
     }
 }
