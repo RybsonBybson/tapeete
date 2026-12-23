@@ -78,9 +78,17 @@ export function applyNext(): Promise<WallpaperStatus> {
 /*  Discover (online MP4 wallpapers)                                   */
 /* ------------------------------------------------------------------ */
 
-export function searchWallpapers(query: string, page: number): Promise<DiscoverItem[]> {
+export function searchWallpapers(
+  query: string,
+  page: number,
+  quality?: string
+): Promise<DiscoverItem[]> {
   requireTauri();
-  return invoke<DiscoverItem[]>("search_wallpapers", { query, page });
+  return invoke<DiscoverItem[]>("search_wallpapers", {
+    query,
+    page,
+    quality: quality || null,
+  });
 }
 
 export function downloadWallpaper(id: string, url: string, title: string): Promise<WallpaperItem> {

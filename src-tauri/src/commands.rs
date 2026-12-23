@@ -190,8 +190,9 @@ pub async fn open_library_folder(app: AppHandle) -> Result<(), String> {
 pub async fn search_wallpapers(
     query: String,
     page: Option<u32>,
+    quality: Option<String>,
 ) -> Result<Vec<DiscoverItem>, String> {
-    discover::search(&query, page.unwrap_or(1)).await
+    discover::search(&query, page.unwrap_or(1), quality.as_deref()).await
 }
 
 #[tauri::command]

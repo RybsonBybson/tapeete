@@ -23,6 +23,37 @@ const SEARCH_TIMEOUT_SECS: u64 = 20;
 const PAGE_SIZE: usize = 24;
 const MAX_PAGE: u32 = 16;
 
+/// Quality chosen in the Discover toolbar. "All" keeps each source's default
+/// variant (Mixkit 720p, Coverr 1080p, DesktopHut 720p preview,
+/// LiveWallpapers4Free HD/1080p or the next best available).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QualityFilter {
+    All,
+    Hd720,
+    FullHd1080,
+    Qhd2k,
+    Uhd4k,
+    Uhd8k,
+}
+
+impl QualityFilter {
+    fn parse(raw: Option<&str>) -> Self {
+        match raw
+            .map(str::trim)
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "720p" | "hd" => Self::Hd720,
+            "1080p" | "fullhd" | "fhd" => Self::FullHd1080,
+            "2k" | "1440p" | "qhd" => Self::Qhd2k,
+            "4k" | "2160p" | "uhd" => Self::Uhd4k,
+            "8k" | "4320p" => Self::Uhd8k,
+            _ => Self::All,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoverItem {
@@ -236,7 +267,14 @@ async fn fetch_mixkit(
     client: &reqwest::Client,
     query: &str,
     page: u32,
+    filter: QualityFilter,
 ) -> Result<Vec<DiscoverItem>, String> {
+    if !matches!(
+        filter,
+        QualityFilter::All | QualityFilter::Hd720 | QualityFilter::FullHd1080
+    ) {
+        return Ok(Vec::new());
+    }
     let slug = slugify(query);
     let slug = if slug.is_empty() { "abstract".to_string() } else { slug };
     let mut url = reqwest::Url::parse("https://mixkit.co/free-stock-video/discover")
@@ -247,21 +285,35 @@ async fn fetch_mixkit(
     url.query_pairs_mut().append_pair("page", &page.to_string());
 
     let html = fetch_html(client, url).await?;
-    Ok(parse_mixkit(&html))
+    Ok(parse_mixkit(&html, filter))
 }
 
-async fn fetch_coverr(client: &reqwest::Client, query: &str) -> Result<Vec<DiscoverItem>, String> {
+async fn fetch_coverr(
+    client: &reqwest::Client,
+    query: &str,
+    filter: QualityFilter,
+) -> Result<Vec<DiscoverItem>, String> {
+    if !matches!(
+        filter,
+        QualityFilter::All | QualityFilter::Hd720 | QualityFilter::FullHd1080
+    ) {
+        return Ok(Vec::new());
+    }
     let mut url = reqwest::Url::parse("https://coverr.co/s").map_err(|e| format!("bad source URL: {e}"))?;
     url.query_pairs_mut().append_pair("q", query);
     let html = fetch_html(client, url).await?;
-    Ok(parse_coverr(&html))
+    Ok(parse_coverr(&html, filter))
 }
 
 async fn fetch_desktophut(
     client: &reqwest::Client,
     query: &str,
     page: u32,
+    filter: QualityFilter,
 ) -> Result<Vec<DiscoverItem>, String> {
+    if !matches!(filter, QualityFilter::All | QualityFilter::Hd720) {
+        return Ok(Vec::new());
+    }
     let mut slug = slugify(query);
     if slug.is_empty() {
         slug = "abstract".to_string();
@@ -273,14 +325,18 @@ async fn fetch_desktophut(
         .push(&slug);
     url.query_pairs_mut().append_pair("page", &page.to_string());
     let html = fetch_html(client, url).await?;
-    Ok(parse_desktophut(&html))
+    Ok(parse_desktophut(&html, filter))
 }
 
 async fn fetch_livewallpapers(
     client: &reqwest::Client,
     query: &str,
     page: u32,
+    filter: QualityFilter,
 ) -> Result<Vec<DiscoverItem>, String> {
+    if filter == QualityFilter::Hd720 {
+        return Ok(Vec::new());
+    }
     let search = if query.trim().is_empty() {
         "abstract"
     } else {
@@ -288,10 +344,13 @@ async fn fetch_livewallpapers(
     };
     let mut url = reqwest::Url::parse("https://livewallpapers4free.com/wp-json/wp/v2/posts")
         .map_err(|e| format!("bad source URL: {e}"))?;
+    // Filtered requests ask for more posts because only some entries have
+    // 2K/8K downloads or an HD (H.264) file.
+    let per_page = if filter == QualityFilter::All { "24" } else { "36" };
     url.query_pairs_mut()
         .append_pair("search", search)
         .append_pair("page", &page.to_string())
-        .append_pair("per_page", "12")
+        .append_pair("per_page", per_page)
         .append_pair("orderby", "relevance")
         .append_pair("_embed", "wp:featuredmedia")
         .append_pair("_fields", "id,slug,link,title,content,featured_media,_links,_embedded");
@@ -302,7 +361,7 @@ async fn fetch_livewallpapers(
     )
     .await?;
     if (200..300).contains(&code) {
-        return parse_livewallpapers(&body);
+        return parse_livewallpapers(&body, filter);
     }
     if code == 400 && body.contains("rest_post_invalid_page_number") {
         return Ok(Vec::new());
@@ -310,7 +369,13 @@ async fn fetch_livewallpapers(
     Err(format!("the site answered HTTP {code}"))
 }
 
-fn parse_mixkit(html: &str) -> Vec<DiscoverItem> {
+fn parse_mixkit(html: &str, filter: QualityFilter) -> Vec<DiscoverItem> {
+    let variant = match filter {
+        QualityFilter::All | QualityFilter::Hd720 => "720",
+        QualityFilter::FullHd1080 => "1080",
+        _ => return Vec::new(),
+    };
+    let quality_label = format!("{variant}p");
     let mut items = Vec::new();
     let mut seen = HashSet::new();
     for part in html.split("data-algolia-analytics-object-id=\"video-").skip(1) {
@@ -356,7 +421,7 @@ fn parse_mixkit(html: &str) -> Vec<DiscoverItem> {
             None => "https://mixkit.co/free-stock-video/".to_string(),
         };
 
-        let download_url = format!("https://assets.mixkit.co/videos/{raw_id}/{raw_id}-720.mp4");
+        let download_url = format!("https://assets.mixkit.co/videos/{raw_id}/{raw_id}-{variant}.mp4");
 
         items.push(DiscoverItem {
             id,
@@ -367,13 +432,18 @@ fn parse_mixkit(html: &str) -> Vec<DiscoverItem> {
             preview_url,
             download_url,
             page_url,
-            quality: "720p".to_string(),
+            quality: quality_label.clone(),
         });
     }
     items
 }
 
-fn parse_coverr(html: &str) -> Vec<DiscoverItem> {
+fn parse_coverr(html: &str, filter: QualityFilter) -> Vec<DiscoverItem> {
+    let download_variant = match filter {
+        QualityFilter::All | QualityFilter::FullHd1080 => "1080p",
+        QualityFilter::Hd720 => "720p",
+        _ => return Vec::new(),
+    };
     let mut items = Vec::new();
     let mut seen = HashSet::new();
     for card in COVERR_CARD.find_iter(html).map(|m| m.as_str()) {
@@ -428,15 +498,18 @@ fn parse_coverr(html: &str) -> Vec<DiscoverItem> {
             source: "Coverr".to_string(),
             thumbnail_url: format!("{base}/thumbnail?width=520"),
             preview_url: format!("{base}/360p.mp4"),
-            download_url: format!("{base}/1080p.mp4"),
+            download_url: format!("{base}/{download_variant}.mp4"),
             page_url,
-            quality: "1080p".to_string(),
+            quality: download_variant.to_string(),
         });
     }
     items
 }
 
-fn parse_desktophut(html: &str) -> Vec<DiscoverItem> {
+fn parse_desktophut(html: &str, filter: QualityFilter) -> Vec<DiscoverItem> {
+    if !matches!(filter, QualityFilter::All | QualityFilter::Hd720) {
+        return Vec::new();
+    }
     let starts: Vec<(usize, String)> = DESKTOPHUT_CARD_START
         .captures_iter(html)
         .filter_map(|caps| {
@@ -533,7 +606,7 @@ fn parse_desktophut(html: &str) -> Vec<DiscoverItem> {
     items
 }
 
-fn parse_livewallpapers(json: &str) -> Result<Vec<DiscoverItem>, String> {
+fn parse_livewallpapers(json: &str, filter: QualityFilter) -> Result<Vec<DiscoverItem>, String> {
     let value: Value = serde_json::from_str(json)
         .map_err(|_| "the site returned an unexpected response".to_string())?;
     let Some(posts) = value.as_array() else {
@@ -580,20 +653,47 @@ fn parse_livewallpapers(json: &str) -> Result<Vec<DiscoverItem>, String> {
             .pointer("/content/rendered")
             .and_then(Value::as_str)
             .unwrap_or("");
-        let mut first_link: Option<String> = None;
-        let mut hd_link: Option<String> = None;
+        // Slots: HD (1080p, H.264), 2K, 4K, 8K (all HEVC on that site).
+        let mut variants: [Option<String>; 4] = [None, None, None, None];
         for caps in LW_DOWNLOAD_LINK.captures_iter(content) {
             let href = decode_entities(caps[1].trim());
             let text = caps[2].to_ascii_lowercase();
-            if first_link.is_none() && text.contains(".mp4") {
-                first_link = Some(href.clone());
-            }
-            if hd_link.is_none() && text.contains("hd-live") {
-                hd_link = Some(href);
+            let slot = if text.contains("hd-live") {
+                0
+            } else if text.contains("2k-live") {
+                1
+            } else if text.contains("4k-live") {
+                2
+            } else if text.contains("8k-live") {
+                3
+            } else {
+                continue;
+            };
+            if variants[slot].is_none() {
+                variants[slot] = Some(href);
             }
         }
-        let Some(download_url) = hd_link.or(first_link) else {
+        let chosen = match filter {
+            QualityFilter::All => [0usize, 1, 2, 3]
+                .into_iter()
+                .find(|&slot| variants[slot].is_some()),
+            QualityFilter::Hd720 => None,
+            QualityFilter::FullHd1080 => variants[0].as_ref().map(|_| 0),
+            QualityFilter::Qhd2k => variants[1].as_ref().map(|_| 1),
+            QualityFilter::Uhd4k => variants[2].as_ref().map(|_| 2),
+            QualityFilter::Uhd8k => variants[3].as_ref().map(|_| 3),
+        };
+        let Some(slot) = chosen else {
             continue;
+        };
+        let Some(download_url) = variants[slot].clone() else {
+            continue;
+        };
+        let quality = ["1080p", "2K", "4K", "8K"][slot];
+        let description = if slot == 0 {
+            String::new()
+        } else {
+            "HEVC (H.265) · needs the HEVC codec in Windows".to_string()
         };
         let Some(thumbnail_url) = lw_thumbnail(post) else {
             continue;
@@ -602,7 +702,7 @@ fn parse_livewallpapers(json: &str) -> Result<Vec<DiscoverItem>, String> {
         items.push(DiscoverItem {
             id,
             title,
-            description: String::new(),
+            description,
             source: "LiveWallpapers4Free".to_string(),
             thumbnail_url,
             // The inline clip on that site is often HEVC, which WebView2 may not
@@ -610,7 +710,7 @@ fn parse_livewallpapers(json: &str) -> Result<Vec<DiscoverItem>, String> {
             preview_url: String::new(),
             download_url,
             page_url: page_url.to_string(),
-            quality: "1080p".to_string(),
+            quality: quality.to_string(),
         });
     }
     Ok(items)
@@ -681,8 +781,13 @@ fn push_source(
     }
 }
 
-pub async fn search(query: &str, page: u32) -> Result<Vec<DiscoverItem>, String> {
+pub async fn search(
+    query: &str,
+    page: u32,
+    quality: Option<&str>,
+) -> Result<Vec<DiscoverItem>, String> {
     let page = page.clamp(1, MAX_PAGE);
+    let filter = QualityFilter::parse(quality);
     let trimmed = query.trim();
     let query = if trimmed.is_empty() { "abstract" } else { trimmed };
     let client = http_client()?;
@@ -692,10 +797,10 @@ pub async fn search(query: &str, page: u32) -> Result<Vec<DiscoverItem>, String>
 
     if page == 1 {
         let (mixkit, coverr, desktophut, livewallpapers) = tokio::join!(
-            fetch_mixkit(client, query, page),
-            fetch_coverr(client, query),
-            fetch_desktophut(client, query, page),
-            fetch_livewallpapers(client, query, page)
+            fetch_mixkit(client, query, page, filter),
+            fetch_coverr(client, query, filter),
+            fetch_desktophut(client, query, page, filter),
+            fetch_livewallpapers(client, query, page, filter)
         );
         push_source(mixkit, "Mixkit", &mut errors, &mut lists);
         push_source(coverr, "Coverr", &mut errors, &mut lists);
@@ -708,9 +813,9 @@ pub async fn search(query: &str, page: u32) -> Result<Vec<DiscoverItem>, String>
         );
     } else {
         let (mixkit, desktophut, livewallpapers) = tokio::join!(
-            fetch_mixkit(client, query, page),
-            fetch_desktophut(client, query, page),
-            fetch_livewallpapers(client, query, page)
+            fetch_mixkit(client, query, page, filter),
+            fetch_desktophut(client, query, page, filter),
+            fetch_livewallpapers(client, query, page, filter)
         );
         push_source(mixkit, "Mixkit", &mut errors, &mut lists);
         push_source(desktophut, "DesktopHut", &mut errors, &mut lists);
@@ -1134,7 +1239,7 @@ mod tests {
           </div>
         </div>
         "#;
-        let items = parse_mixkit(html);
+        let items = parse_mixkit(html, QualityFilter::All);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].id, "mixkit:1234");
         assert_eq!(items[0].title, "Stars & sky");
@@ -1143,6 +1248,24 @@ mod tests {
         assert_eq!(items[0].preview_url, "https://assets.mixkit.co/videos/1234/1234-360.mp4");
         assert_eq!(items[0].download_url, "https://assets.mixkit.co/videos/1234/1234-720.mp4");
         assert_eq!(items[0].page_url, "https://mixkit.co/free-stock-video/stars-sky-1234/");
+
+        let full_hd = parse_mixkit(html, QualityFilter::FullHd1080);
+        assert_eq!(full_hd.len(), 1);
+        assert_eq!(full_hd[0].quality, "1080p");
+        assert_eq!(full_hd[0].download_url, "https://assets.mixkit.co/videos/1234/1234-1080.mp4");
+        assert!(parse_mixkit(html, QualityFilter::Uhd4k).is_empty());
+    }
+
+    #[test]
+    fn parses_quality_filter() {
+        assert_eq!(QualityFilter::parse(None), QualityFilter::All);
+        assert_eq!(QualityFilter::parse(Some("all")), QualityFilter::All);
+        assert_eq!(QualityFilter::parse(Some("720p")), QualityFilter::Hd720);
+        assert_eq!(QualityFilter::parse(Some("1080p")), QualityFilter::FullHd1080);
+        assert_eq!(QualityFilter::parse(Some("2K")), QualityFilter::Qhd2k);
+        assert_eq!(QualityFilter::parse(Some("4k")), QualityFilter::Uhd4k);
+        assert_eq!(QualityFilter::parse(Some("8K")), QualityFilter::Uhd8k);
+        assert_eq!(QualityFilter::parse(Some("garbage")), QualityFilter::All);
     }
 
     #[test]
@@ -1157,7 +1280,7 @@ mod tests {
             card("coverr-good-clip-1234", "Good clip"),
             card("coverr-premium-paid-9999", "Paid clip")
         );
-        let items = parse_coverr(&html);
+        let items = parse_coverr(&html, QualityFilter::All);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].id, "coverr:coverr-good-clip-1234");
         assert_eq!(items[0].source, "Coverr");
@@ -1166,6 +1289,12 @@ mod tests {
         assert_eq!(items[0].preview_url, "https://cdn.coverr.co/videos/coverr-good-clip-1234/360p.mp4");
         assert_eq!(items[0].thumbnail_url, "https://cdn.coverr.co/videos/coverr-good-clip-1234/thumbnail?width=520");
         assert_eq!(items[0].page_url, "https://coverr.co/videos/coverr-good-clip-1234");
+
+        let hd = parse_coverr(&html, QualityFilter::Hd720);
+        assert_eq!(hd.len(), 1);
+        assert_eq!(hd[0].quality, "720p");
+        assert_eq!(hd[0].download_url, "https://cdn.coverr.co/videos/coverr-good-clip-1234/720p.mp4");
+        assert!(parse_coverr(&html, QualityFilter::Uhd4k).is_empty());
     }
 
     #[test]
@@ -1182,7 +1311,7 @@ mod tests {
             <h3 class="card-title">Doom Slayer in Flames Live Wallpaper</h3>
           </a>
         "#;
-        let items = parse_desktophut(html);
+        let items = parse_desktophut(html, QualityFilter::All);
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].id, "desktophut:cyberpunk-2077-game-background-anzh");
         assert_eq!(items[0].title, "Cyberpunk 2077 Game Background");
@@ -1203,6 +1332,8 @@ mod tests {
         assert_eq!(items[0].page_url, items[0].download_url);
         assert!(items[0].description.contains("3840x2160"));
         assert_eq!(items[1].preview_url, "");
+        assert_eq!(parse_desktophut(html, QualityFilter::Hd720).len(), 2);
+        assert!(parse_desktophut(html, QualityFilter::Uhd4k).is_empty());
 
         let detail = r#"<video id="nativePlayer"><source src="https://media.desktophut.com/previews/doom-slayer-in-flames-live-wallpaper-pw1j-player.mp4" type="video/mp4"></video>"#;
         assert_eq!(
@@ -1219,7 +1350,7 @@ mod tests {
                 "slug": "crash-bandicoot-game",
                 "link": "https://livewallpapers4free.com/crash-bandicoot-game/",
                 "title": { "rendered": "Crash Bandicoot &#8211; Mascot" },
-                "content": { "rendered": "<a class=\"dlm-download-link\" href=\"https://livewallpapers4free.com/download/10/\">crash-4k-live.mp4</a> <a class=\"dlm-download-link\" href=\"https://livewallpapers4free.com/download/11/\">crash-HD-live.mp4 ( 10 downloads )</a>" },
+                "content": { "rendered": "<a class=\"dlm-download-link\" href=\"https://livewallpapers4free.com/download/10/\">crash-4k-live.mp4</a> <a class=\"dlm-download-link\" href=\"https://livewallpapers4free.com/download/11/\">crash-HD-live.mp4 ( 10 downloads )</a> <a class=\"dlm-download-link\" href=\"https://livewallpapers4free.com/download/12/\">crash-2k-live.mp4</a> <a class=\"dlm-download-link\" href=\"https://livewallpapers4free.com/download/13/\">crash-8k-live.mp4</a>" },
                 "_embedded": {
                     "wp:featuredmedia": [{
                         "source_url": "https://livewallpapers4free.com/full.jpg",
@@ -1240,20 +1371,58 @@ mod tests {
                 "_embedded": {
                     "wp:featuredmedia": [{ "source_url": "https://livewallpapers4free.com/no.jpg" }]
                 }
+            },
+            {
+                "id": 3,
+                "slug": "no-hd",
+                "link": "https://livewallpapers4free.com/no-hd/",
+                "title": { "rendered": "No HD" },
+                "content": { "rendered": "<a class=\"dlm-download-link\" href=\"https://livewallpapers4free.com/download/21/\">no-hd-4k-live.mp4</a>" },
+                "_embedded": {
+                    "wp:featuredmedia": [{ "source_url": "https://livewallpapers4free.com/no-hd.jpg" }]
+                }
             }
         ]);
-        let items = parse_livewallpapers(&body.to_string()).unwrap();
-        assert_eq!(items.len(), 1);
+        let raw = body.to_string();
+
+        let items = parse_livewallpapers(&raw, QualityFilter::All).unwrap();
+        assert_eq!(items.len(), 2);
         assert_eq!(items[0].id, "lw4free:crash-bandicoot-game");
         assert_eq!(items[0].title, "Crash Bandicoot – Mascot");
         assert_eq!(items[0].source, "LiveWallpapers4Free");
         assert_eq!(items[0].quality, "1080p");
         assert_eq!(items[0].thumbnail_url, "https://livewallpapers4free.com/thumb-768.jpg");
         assert_eq!(items[0].preview_url, "");
+        assert_eq!(items[0].description, "");
         assert_eq!(items[0].download_url, "https://livewallpapers4free.com/download/11/");
         assert_eq!(items[0].page_url, "https://livewallpapers4free.com/crash-bandicoot-game/");
-        assert!(parse_livewallpapers("[]").unwrap().is_empty());
-        assert!(parse_livewallpapers("not json").is_err());
+        assert_eq!(items[1].id, "lw4free:no-hd");
+        assert_eq!(items[1].quality, "4K");
+        assert!(items[1].description.contains("HEVC"));
+        assert_eq!(items[1].download_url, "https://livewallpapers4free.com/download/21/");
+
+        let full_hd = parse_livewallpapers(&raw, QualityFilter::FullHd1080).unwrap();
+        assert_eq!(full_hd.len(), 1);
+        assert_eq!(full_hd[0].download_url, "https://livewallpapers4free.com/download/11/");
+
+        let qhd = parse_livewallpapers(&raw, QualityFilter::Qhd2k).unwrap();
+        assert_eq!(qhd.len(), 1);
+        assert_eq!(qhd[0].quality, "2K");
+        assert_eq!(qhd[0].download_url, "https://livewallpapers4free.com/download/12/");
+
+        let uhd = parse_livewallpapers(&raw, QualityFilter::Uhd4k).unwrap();
+        assert_eq!(uhd.len(), 2);
+        assert_eq!(uhd[0].quality, "4K");
+        assert_eq!(uhd[0].download_url, "https://livewallpapers4free.com/download/10/");
+
+        let uhd8 = parse_livewallpapers(&raw, QualityFilter::Uhd8k).unwrap();
+        assert_eq!(uhd8.len(), 1);
+        assert_eq!(uhd8[0].quality, "8K");
+        assert_eq!(uhd8[0].download_url, "https://livewallpapers4free.com/download/13/");
+
+        assert!(parse_livewallpapers(&raw, QualityFilter::Hd720).unwrap().is_empty());
+        assert!(parse_livewallpapers("[]", QualityFilter::All).unwrap().is_empty());
+        assert!(parse_livewallpapers("not json", QualityFilter::All).is_err());
     }
 
     #[test]

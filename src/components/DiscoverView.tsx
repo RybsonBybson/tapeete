@@ -7,18 +7,14 @@ import * as api from "@/lib/api";
 import type { DiscoverItem, DiscoverDownloadProgress, WallpaperItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const TOPICS = [
-  "Abstract",
-  "Nature",
-  "Space",
-  "Neon city",
-  "Rain",
-  "Ocean",
-  "Fire",
-  "Anime",
-  "Cars",
-  "Minimal",
-];
+const QUALITY_OPTIONS = [
+  { value: "", label: "All", title: "Each source's default pick" },
+  { value: "720p", label: "720p", title: "Mixkit, Coverr and DesktopHut preview" },
+  { value: "1080p", label: "1080p", title: "Mixkit, Coverr and LiveWallpapers4Free HD" },
+  { value: "2K", label: "2K", title: "LiveWallpapers4Free 2K (HEVC)" },
+  { value: "4K", label: "4K", title: "LiveWallpapers4Free 4K (HEVC)" },
+  { value: "8K", label: "8K", title: "LiveWallpapers4Free 8K (HEVC)" },
+] as const;
 
 const MAX_PAGE = 16;
 
@@ -58,6 +54,7 @@ function SkeletonGrid() {
 export function DiscoverView({ active, onDownloaded, onApplyExisting }: DiscoverViewProps) {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
+  const [quality, setQuality] = useState("");
   const [items, setItems] = useState<DiscoverItem[]>([]);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
@@ -74,9 +71,10 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
   const inputRef = useRef<HTMLInputElement>(null);
 
   const runSearch = useCallback(
-    async (nextQuery: string, reset: boolean) => {
+    async (nextQuery: string, nextQuality: string, reset: boolean) => {
       if (!api.isTauriRuntime()) {
         setQuery(nextQuery);
+        setQuality(nextQuality);
         setLoading(false);
         setLoadingMore(false);
         setItems([]);
@@ -92,6 +90,7 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
 
       if (reset) {
         setQuery(nextQuery);
+        setQuality(nextQuality);
         setLoading(true);
         setLoadingMore(false);
         setError(null);
@@ -104,7 +103,7 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
       }
 
       try {
-        const results = await api.searchWallpapers(nextQuery, pageToLoad);
+        const results = await api.searchWallpapers(nextQuery, pageToLoad, nextQuality);
         if (request !== requestRef.current) return;
         if (reset) {
           setItems(results);
@@ -141,7 +140,7 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
   useEffect(() => {
     if (!active || startedRef.current) return;
     startedRef.current = true;
-    void runSearch("", true);
+    void runSearch("", "", true);
   }, [active, runSearch]);
 
   /* Live download progress emitted by the Rust backend. */
@@ -175,12 +174,17 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
 
   const submitSearch = (event?: FormEvent) => {
     event?.preventDefault();
-    void runSearch(input.trim(), true);
+    void runSearch(input.trim(), quality, true);
   };
 
-  const chooseTopic = (topic: string) => {
-    setInput(topic);
-    void runSearch(topic, true);
+  const chooseQuality = (nextQuality: string) => {
+    if (nextQuality === quality && !loading) return;
+    void runSearch(input.trim(), nextQuality, true);
+  };
+
+  const showPopular = () => {
+    setInput("");
+    void runSearch("", "", true);
   };
 
   const clearInput = () => {
@@ -190,7 +194,7 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
 
   const loadMore = () => {
     if (loading || loadingMore || exhausted) return;
-    void runSearch(query, false);
+    void runSearch(query, quality, false);
   };
 
   const openSource = async (item: DiscoverItem) => {
@@ -219,7 +223,7 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
     }
   };
 
-  const activeQuery = query || "abstract";
+  const qualityLabel = QUALITY_OPTIONS.find((option) => option.value === quality)?.label ?? "All";
   const showEmpty = !loading && !error && items.length === 0;
 
   return (
@@ -284,15 +288,17 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
 
         <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
           <span className="mr-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint">
-            Try
+            Quality
           </span>
-          {TOPICS.map((topic) => {
-            const isActive = activeQuery.toLowerCase() === topic.toLowerCase();
+          {QUALITY_OPTIONS.map((option) => {
+            const isActive = quality === option.value;
             return (
               <button
-                key={topic}
+                key={option.label}
                 type="button"
-                onClick={() => chooseTopic(topic)}
+                title={option.title}
+                aria-pressed={isActive}
+                onClick={() => chooseQuality(option.value)}
                 className={cn(
                   "rounded-full border px-3 py-1.5 text-xs font-medium leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cobalt/70",
                   isActive
@@ -300,7 +306,7 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
                     : "border-border bg-surface-2 text-ink-muted hover:border-border-strong hover:text-ink"
                 )}
               >
-                {topic}
+                {option.label}
               </button>
             );
           })}
@@ -320,7 +326,7 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
             </h2>
             <p className="mx-auto mt-1.5 max-w-lg text-sm leading-relaxed text-ink-muted">{error}</p>
           </div>
-          <Button variant="secondary" onClick={() => void runSearch(query, true)}>
+          <Button variant="secondary" onClick={() => void runSearch(query, quality, true)}>
             <Icon name="refresh-cw" size={16} />
             Try again
           </Button>
@@ -335,12 +341,14 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
               No wallpapers found{query ? ` for "${query}"` : ""}
             </h2>
             <p className="mt-1.5 text-sm text-ink-muted">
-              Try a simpler word like neon, space, rain, ocean or abstract.
+              {quality
+                ? `No ${qualityLabel} clips came back for this search. Try another quality or a broader query.`
+                : "Try a different or simpler word — for example neon, space, rain, ocean or abstract."}
             </p>
           </div>
-          <Button variant="secondary" onClick={() => chooseTopic("Abstract")}>
+          <Button variant="secondary" onClick={showPopular}>
             <Icon name="arrow-right" size={16} />
-            Browse abstract
+            Show popular picks
           </Button>
         </div>
       ) : (
@@ -356,6 +364,12 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
                 </>
               ) : (
                 " · popular picks"
+              )}
+              {quality && (
+                <>
+                  {" "}
+                  · <span className="font-medium text-ink-muted">{qualityLabel}</span>
+                </>
               )}
             </p>
             <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-faint">
@@ -420,8 +434,10 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
       <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-[11px] text-ink-faint">
         <span className="inline-flex items-center gap-2">
           <Icon name="shield-check" size={13} />
-          Clips come from Mixkit, Coverr, DesktopHut and LiveWallpapers4Free. DesktopHut MP4s are
-          720p preview clips; downloads stay in your local library.
+          Clips come from Mixkit, Coverr, DesktopHut and LiveWallpapers4Free. Filters only show
+          qualities each source offers: 720p/1080p from Mixkit and Coverr, 720p previews from
+          DesktopHut, and 1080p–8K from LiveWallpapers4Free (2K and up are HEVC). Downloads stay in
+          your local library.
         </span>
         <span>Check each source&apos;s license before commercial use.</span>
       </p>
