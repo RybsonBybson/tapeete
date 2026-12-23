@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 interface HeroProps {
   importing: boolean;
   onImport: () => void;
+  onDiscover: () => void;
 }
 
-export function Hero({ importing, onImport }: HeroProps) {
+export function Hero({ importing, onImport, onDiscover }: HeroProps) {
   return (
     <section className="flex flex-col items-center pt-6 text-center">
       <Badge variant="cobalt" className="gap-2 px-3 py-1.5 text-[11px] uppercase tracking-[0.16em]">
@@ -47,6 +48,10 @@ export function Hero({ importing, onImport }: HeroProps) {
             className={importing ? "animate-spin" : undefined}
           />
           {importing ? "Importing…" : "Import MP4"}
+        </Button>
+        <Button variant="secondary" size="lg" onClick={onDiscover}>
+          <Icon name="globe" size={19} />
+          Discover wallpapers
         </Button>
       </div>
 

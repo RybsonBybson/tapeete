@@ -3,16 +3,23 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { Icon } from "@/components/Doodle";
 import { Logo } from "@/components/Logo";
 import { useUpdate } from "@/components/UpdateProvider";
-import type { MonitorInfo, WallpaperStatus } from "@/lib/types";
+import type { AppView, MonitorInfo, WallpaperStatus } from "@/lib/types";
 import { cn, statusSummary, targetDisplayName } from "@/lib/utils";
 import { Badge } from "./ui/badge";
 
 interface TitlebarProps {
+  view: AppView;
+  onViewChange: (view: AppView) => void;
   status: WallpaperStatus;
   monitors: MonitorInfo[];
   onOpenSettings: () => void;
   onOpenAbout: () => void;
 }
+
+const NAV_ITEMS: { value: AppView; label: string; icon: string }[] = [
+  { value: "library", label: "Library", icon: "library" },
+  { value: "discover", label: "Discover", icon: "globe" },
+];
 
 function StatusPills({ status, monitors }: { status: WallpaperStatus; monitors: MonitorInfo[] }) {
   const summary = statusSummary(status);
@@ -79,7 +86,14 @@ function WindowButton({
   );
 }
 
-export function Titlebar({ status, monitors, onOpenSettings, onOpenAbout }: TitlebarProps) {
+export function Titlebar({
+  view,
+  onViewChange,
+  status,
+  monitors,
+  onOpenSettings,
+  onOpenAbout,
+}: TitlebarProps) {
   const [maximized, setMaximized] = useState(false);
   const { state: updateState } = useUpdate();
 
@@ -188,6 +202,32 @@ export function Titlebar({ status, monitors, onOpenSettings, onOpenAbout }: Titl
           </div>
         </div>
       </div>
+
+      <nav
+        aria-label="Main navigation"
+        className="ml-1 flex shrink-0 items-center gap-1 rounded-full border border-border bg-surface p-1"
+      >
+        {NAV_ITEMS.map((item) => {
+          const selected = view === item.value;
+          return (
+            <button
+              key={item.value}
+              type="button"
+              aria-current={selected ? "page" : undefined}
+              onClick={() => onViewChange(item.value)}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cobalt/70",
+                selected
+                  ? "bg-surface-3 text-ink"
+                  : "text-ink-muted hover:bg-surface-2 hover:text-ink"
+              )}
+            >
+              <Icon name={item.icon} size={15} />
+              {item.label}
+            </button>
+          );
+        })}
+      </nav>
 
       <div className="h-full min-w-4 flex-1" data-tauri-drag-region />
 

@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AboutDialog } from "@/components/AboutDialog";
 import { DeleteDialog } from "@/components/DeleteDialog";
+import { DiscoverView } from "@/components/DiscoverView";
 import { DropOverlay } from "@/components/DropOverlay";
 import { FeatureCards } from "@/components/FeatureCards";
 import { Footer } from "@/components/Footer";
@@ -19,6 +20,7 @@ import {
   IDLE_STATUS,
   type AppConfig,
   type AppInfo,
+  type AppView,
   type MonitorInfo,
   type WallpaperItem,
   type WallpaperStatus,
@@ -45,6 +47,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [view, setView] = useState<AppView>("library");
 
   const configRef = useRef<AppConfig | null>(null);
   const libraryRef = useRef<WallpaperItem[]>([]);
@@ -307,7 +310,10 @@ export default function App() {
           setDragActive(true);
         } else if (payload.type === "drop") {
           setDragActive(false);
-          if (payload.paths.length > 0) void runImport(payload.paths);
+          if (payload.paths.length > 0) {
+            setView("library");
+            void runImport(payload.paths);
+          }
         } else {
           setDragActive(false);
         }
@@ -410,20 +416,49 @@ export default function App() {
     }
   }, []);
 
+  /* Discover download -> backend imports and applies it; refresh the shared state. */
+  const handleDiscoverDownloaded = useCallback(
+    async (item: WallpaperItem) => {
+      try {
+        const [lib, st] = await Promise.all([api.getLibrary(), api.getStatus()]);
+        setLibrary(lib);
+        setStatus(st);
+        if (st.lastError) {
+          toast.error(`"${item.title}" downloaded, but playback could not start`, {
+            description: st.lastError,
+          });
+        } else {
+          toast.success(`"${item.title}" is now live`, {
+            description: `Playing on ${targetDisplayName(st.target, monitorsRef.current)}.`,
+          });
+        }
+      } catch {
+        toast.success(`"${item.title}" downloaded to your library`);
+      }
+    },
+    [setLibrary]
+  );
+
   const effectiveConfig = config ?? DEFAULT_CONFIG;
   const version = appInfo?.version ?? "0.1.0";
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden bg-base text-ink">
       <Titlebar
+        view={view}
+        onViewChange={setView}
         status={status}
         monitors={monitors}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenAbout={() => setAboutOpen(true)}
       />
 
-      <main className="scroll-slim relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div className="mx-auto w-full max-w-5xl px-8 py-10">
+      <main className="relative min-h-0 flex-1 overflow-hidden">
+        <div
+          hidden={view !== "library"}
+          className="scroll-slim h-full overflow-y-auto overflow-x-hidden"
+        >
+          <div className="mx-auto w-full max-w-5xl px-8 py-10">
           {!ready ? (
             <div className="flex min-h-[52vh] flex-col items-center justify-center gap-5 text-center">
               <Logo className="h-14 w-14 -rotate-2" />
@@ -438,7 +473,11 @@ export default function App() {
             </div>
           ) : library.length === 0 ? (
             <div className="space-y-12">
-              <Hero importing={importing} onImport={handleImportClick} />
+              <Hero
+                importing={importing}
+                onImport={handleImportClick}
+                onDiscover={() => setView("discover")}
+              />
               <FeatureCards />
             </div>
           ) : (
@@ -457,6 +496,20 @@ export default function App() {
               onStop={handleStop}
             />
           )}
+          </div>
+        </div>
+
+        <div
+          hidden={view !== "discover"}
+          className="scroll-slim h-full overflow-y-auto overflow-x-hidden"
+        >
+          <div className="mx-auto w-full max-w-6xl px-8 py-10">
+            <DiscoverView
+              active={ready && view === "discover"}
+              onDownloaded={handleDiscoverDownloaded}
+              onApplyExisting={handleApply}
+            />
+          </div>
         </div>
       </main>
 

@@ -2,6 +2,7 @@ mod actions;
 mod commands;
 mod config;
 mod desktop;
+mod discover;
 mod library;
 mod media;
 mod models;
@@ -41,6 +42,8 @@ pub fn run() {
             let library_dir = data_dir.join("library");
             std::fs::create_dir_all(&library_dir)?;
             library::cleanup_stale(&library_dir);
+            // Leftover download scratch files from an interrupted Discover download.
+            let _ = std::fs::remove_dir_all(data_dir.join("tmp"));
 
             let config_path: PathBuf = data_dir.join("config.json");
             let mut cfg = AppConfig::load(&config_path);
@@ -121,6 +124,9 @@ pub fn run() {
             commands::get_app_info,
             commands::list_monitors,
             commands::open_library_folder,
+            commands::search_wallpapers,
+            commands::download_wallpaper,
+            commands::open_source_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tapeete");

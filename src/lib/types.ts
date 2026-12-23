@@ -45,6 +45,27 @@ export interface AppInfo {
   platform: string;
 }
 
+export interface DiscoverItem {
+  id: string;
+  title: string;
+  description: string;
+  source: string;
+  thumbnailUrl: string;
+  previewUrl: string;
+  downloadUrl: string;
+  pageUrl: string;
+  quality: string;
+}
+
+export interface DiscoverDownloadProgress {
+  id: string;
+  phase: "downloading" | "importing";
+  received: number;
+  total: number | null;
+}
+
+export type AppView = "library" | "discover";
+
 export interface AppConfig {
   fps: number;
   muted: boolean;

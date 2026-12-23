@@ -49,6 +49,17 @@ pub fn apply_id(app: &AppHandle, id: &str) -> Result<crate::models::WallpaperSta
 /// instantly sets it as the static desktop wallpaper and optionally starts
 /// live playback.
 pub fn import_file(app: &AppHandle, source: &Path, apply: bool) -> Result<WallpaperItem, String> {
+    import_file_named(app, source, apply, None)
+}
+
+/// Same import flow as [`import_file`], with an optional display title for
+/// videos fetched from the Discover tab (their temporary file has no useful stem).
+pub fn import_file_named(
+    app: &AppHandle,
+    source: &Path,
+    apply: bool,
+    title_override: Option<&str>,
+) -> Result<WallpaperItem, String> {
     let state = app.state::<AppState>();
 
     let file_name = source
@@ -95,10 +106,16 @@ pub fn import_file(app: &AppHandle, source: &Path, apply: bool) -> Result<Wallpa
         }
     };
 
-    let title = source
-        .file_stem()
-        .map(|s| s.to_string_lossy().trim().to_string())
+    let title = title_override
+        .map(str::trim)
         .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            source
+                .file_stem()
+                .map(|s| s.to_string_lossy().trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
         .unwrap_or_else(|| "Untitled video".to_string());
 
     let item = WallpaperItem {

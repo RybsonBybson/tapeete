@@ -1,6 +1,6 @@
 # tapeete
 
-Lekki silnik tapet wideo dla Windows zbudowany w **Tauri v2** (Rust + React + TypeScript). Odtwarza Twoje własne pliki `.mp4` za ikonami pulpitu — bez ffmpeg, bez Electrona, bez telemetrii.
+Lekki silnik tapet wideo dla Windows zbudowany w **Tauri v2** (Rust + React + TypeScript). Odtwarza Twoje własne pliki `.mp4` za ikonami pulpitu — bez ffmpeg, bez Electrona, bez telemetrii. W zakładce **Discover** możesz też wyszukać darmowe klipy MP4 z Mixkit i Coverr i jednym kliknięciem pobrać je do biblioteki oraz od razu ustawić jako tapetę na żywo.
 
 > Interfejs aplikacji jest po angielsku (spójny z shadcn/ui i OreoUI Doodle Icons), a dokumentacja i workflow — po polsku.
 
@@ -9,6 +9,7 @@ Lekki silnik tapet wideo dla Windows zbudowany w **Tauri v2** (Rust + React + Ty
 ## Najważniejsze cechy
 
 - **Tylko MP4** — import przez wybór pliku lub drag & drop (również wiele plików naraz).
+- **Discover (tapety z internetu)** — zakładka z paskiem wyszukiwania, podpowiedziami tematów (Abstract, Nature, Space, Neon city, Rain, Ocean, Fire, Anime, Cars, Minimal), siatką kart z podglądem (miniatura + wideo odtwarzane po najechaniu) i licznikiem wyników. Źródła: **Mixkit** i **Coverr** (oba bez kluczy API); „Load more” dociąga kolejne strony Mixkit. Karta pokazuje źródło, jakość (720p/1080p), tytuł, opis i link do strony źródłowej. Przycisk **Download** pobiera plik bezpośrednio z CDN źródła, zapisuje go w bibliotece i od razu uruchamia jako tapetę na żywo; w trakcie widać postęp (%, „Setting live…”). W danej chwili trwa tylko jedno pobieranie, a pobrane kafle zmieniają przycisk na „Set live”.
 - **Natychmiastowy podgląd** — pierwsza klatka wideo (`t = 0`) jest wyciągana natywnie przez **Windows Media Foundation** (`IMFSourceReader` → RGB32 → JPEG ~88%) i od razu ustawiana jako statyczna tapeta Windows (`SystemParametersInfoW`), zanim wystartuje wideo.
 - **Odporność na złe pierwsze klatki** — jeśli `t = 0` jest czarne, białe lub jednolite (typowe dla fade-inu, dogrywania kodera albo pustego leadera), ekstraktor automatycznie przeskakuje do kolejnych znaczników czasu (do ~9 s, ograniczonych długością klipu) i wybiera pierwszą klatkę z realną treścią. Gdy żadna nie przejdzie progu, zostaje najlepsza znaleziona klatka, a przy całkowitym błędzie dekodowania — płaski placeholder. Bez ręcznego wybórki klatki i bez ffmpeg.
 - **Odtwarzanie za ikonami pulpitu** — bezramkowe okno (`WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`) osadzone w warstwie `WorkerW`/`Progman` przez `MFPlay` (`IMFPMediaPlayer`, sprzętowe dekodowanie przez EVR). Ikony, pasek zadań i okna działają normalnie.
@@ -20,13 +21,26 @@ Lekki silnik tapet wideo dla Windows zbudowany w **Tauri v2** (Rust + React + Ty
 - **Zachowanie w tle** — zamknięcie okna (X) ukrywa je do zasobnika i nie zatrzymuje tapety; odtwarzanie działa dalej w natywnym wątku, a auto-pauza nadal obowiązuje. Lewy klik na ikonę w trayu przywraca okno, menu tray daje Open, Pause/Resume, Next wallpaper, Settings oraz Quit — dopiero Quit kończy wątek odtwarzania i zamyka proces.
 - **Autostart i start ukryty** — przez `tauri-plugin-autostart` (wpis w rejestrze Windows) oraz opcję „Start in tray”.
 - **Jeden egzemplarz aplikacji** — `tauri-plugin-single-instance`.
-- **Zero bloatu** — biblioteka w UI używa wyłącznie statycznych miniatur `preview.jpg` (`loading="lazy"`, `decoding="async"`), nigdy znacznika `<video>`.
+- **Zero bloatu** — biblioteka w UI używa wyłącznie statycznych miniatur `preview.jpg` (`loading="lazy"`, `decoding="async"`), nigdy znacznika `<video>`. Jedyny wyjątek to podgląd na hover w zakładce Discover (jeden `<video>` naraz, tylko dla kafelka pod kursorem, z fallbackiem do miniatury).
 - **Wygląd** — odręczny styl spójny z logo `images/tapeete.png` (monitor narysowany grubą kreską), płaskie kolory bez gradientów: baza `#0F1013`, powierzchnie `#17181D`, obramowania `#2A2C34`, kobalt `#4276C4`, zieleń `#289443`, magenta `#B5348E`, rdza `#C45C43`; ikony **OreoUI Doodle Icons** (MIT) + kilka własnych stroke'ów w tym samym stylu (pause, battery, volume, volume-x, restore).
 - **Minimalistyczne ustawienia** — cztery zwarte sekcje (Playback, Display, Auto-pause, Startup) plus krótka notka „w tle” i sekcja Updates: krótkie etykiety, przełączniki i pigułki zamiast rozbudowanych opisów; wszystko zapisuje się natychmiast.
 
 ---
 
 ## Jak to działa
+
+### Discover — skąd pochodzą tapety
+
+Zakładka **Discover** (przełącznik `Library` / `Discover` w pasku tytułu, obie zakładki zostają zamontowane, więc wyniki i scroll nie giną przy przełączaniu) pobiera publiczne strony wyszukiwania i wyciąga z nich dane klipów:
+
+- **Mixkit** — `https://mixkit.co/free-stock-video/discover/<slug>/?page=N` (24 wyniki na stronę; zapytanie jest slugowane, np. `neon city` → `neon-city`). Miniatura `https://assets.mixkit.co/videos/<id>/<id>-thumb-360-0.jpg`, podgląd `-360.mp4`, pobieranie `-720.mp4` (1080p bywa niedostępne — 403). Strona 1 i kolejne „Load more” (do 16 stron).
+- **Coverr** — `https://coverr.co/s?q=<query>` (strona 1; Coverr nie udostępnia działającej paginacji w HTML). Miniatura `.../thumbnail?width=520`, podgląd `.../360p.mp4`, pobieranie `.../1080p.mp4`. Kafle z `premium` / `watermark` w slugu są pomijane.
+
+Wyniki obu źródeł są przeplatane i deduplikowane. Gdy jedno źródło chwilowo zawiedzie, drugie nadal zwraca wyniki; błąd pojawia się dopiero, gdy oba zawiodą (lub gdy nie ma żadnych wyników). Mixkit bywa wrażliwy na bursty żądań (403/429), dlatego backend ponawia próbę z krótkim backoffem. Karty w interfejsie korzystają z miniatur i podglądów hostowanych przez źródła (żądania idą bezpośrednio z WebView do CDN), a przycisk źródła otwiera oryginalną stronę klipu w domyślnej przeglądarce.
+
+Pobieranie w backendzie (`src-tauri/src/discover.rs`) jest ograniczone do HTTPS, hostów `assets.mixkit.co` / `cdn.coverr.co` i plików `.mp4`; po przekierowaniach sprawdzany jest finalny host i schemat. Plik trafia do `%APPDATA%\com.tapeete.wallpaper\tmp\dl-<uuid>\video.mp4` (limit 512 MB), jest sprawdzany pod kątem sygnatury MP4 (`ftyp`), a potem importowany jak zwykły plik z tytułem z karty — z pierwszą sensowną klatką, `meta.json` i natychmiastowym ustawieniem tapety. Katalog tymczasowy jest usuwany po imporcie (również przy błędzie) oraz przy starcie aplikacji. Postęp leci do UI zdarzeniem `discover://download`.
+
+**Licencje i atrybucja:** klipy należą do ich autorów i są udostępniane na licencjach Mixkit / Coverr. Aplikacja niczego nie hostuje ani nie redystrybuuje — pobiera plik bezpośrednio z CDN źródła. Przed użyciem komercyjnym sprawdź aktualne warunki licencji na stronie klipu (link na karcie).
 
 ### Przepływ importu
 
@@ -51,6 +65,7 @@ Przy imporcie wielu plików wszystkie trafiają do biblioteki, a ostatni z nich 
 | Tray → Quit | `controller.shutdown()` zatrzymuje wątek MFPlay i kończy proces | Nie — zostaje ostatnia klatka/statyczna tapeta |
 | Start in tray | Start ukryty, po ~0,8 s wznawiany jest `lastWallpaper` | Tak, jeśli był zapisany |
 | Auto-update | Gdy `autoUpdate` włączone: sprawdzenie i pobieranie w tle przy starcie; instalacja dopiero po „Restart & install” | Tak, aktualizacja nie przerywa tapety do restartu |
+| Discover → Download | Pobranie klipu w tle (z postępem), import i podmiana tapety na nową | Do momentu zakończenia importu gra poprzednia; potem od razu nowa |
 
 Zamknięcie okna nie zwalnia procesu WebView2 — okno jest tylko ukryte, więc otwarcie z trayu jest natychmiastowe. Auto-pauza (pełny ekran, blokada, ekran wyłączony, bateria) działa również wtedy, gdy okno jest ukryte.
 
@@ -70,11 +85,12 @@ Zamknięcie okna nie zwalnia procesu WebView2 — okno jest tylko ukryte, więc 
 ```
 %APPDATA%\com.tapeete.wallpaper\
 ├─ config.json
-└─ library\
-   └─ <uuid>\
-      ├─ video.mp4
-      ├─ preview.jpg
-      └─ meta.json
+├─ library\
+│  └─ <uuid>\
+│     ├─ video.mp4
+│     ├─ preview.jpg
+│     └─ meta.json
+└─ tmp\                         # tylko w czasie pobierania z Discover, czyszczone po imporcie i przy starcie
 ```
 
 Domyślna konfiguracja (`config.json`): `fps: 60`, `muted: true`, `volume: 60`, `monitor: "primary"`, `pauseOnFullscreen: true`, `pauseOnLock: true`, `pauseOnBattery: false`, `autostart: false`, `startMinimized: false`, `autoUpdate: true`, `lastWallpaper: null`.
@@ -128,21 +144,22 @@ tapeete/
 │     ├─ Doodle.tsx                 # Icon: OreoUI DoodleIcon + własne stroke'i
 │     ├─ Logo.tsx                   # prawdziwa ikona aplikacji (src/assets/app-icon.png)
 │     ├─ UpdateProvider.tsx         # kontekst auto-update dla topbaru, Settings i About
-│     ├─ Titlebar.tsx               # pasek tytułu + status pills + pigułka update + przyciski okna
-│     ├─ Hero.tsx                   # empty-state z CTA „Import MP4”
+│     ├─ Titlebar.tsx               # pasek tytułu + nawigacja Library/Discover + status pills + update + okno
+│     ├─ Hero.tsx                   # empty-state z CTA „Import MP4” i „Discover wallpapers”
 │     ├─ FeatureCards.tsx           # 3 karty cech
 │     ├─ LibraryGrid.tsx            # nagłówek biblioteki + panel „On your desktop now”
 │     ├─ WallpaperCard.tsx          # kafel z preview.jpg (bez <video>)
+│     ├─ DiscoverView.tsx           # wyszukiwanie, tematy, siatka wyników, podgląd hover, pobieranie + %
 │     ├─ SettingsSheet.tsx          # panel ustawień (Radix Sheet + sekcja Updates)
 │     ├─ AboutDialog.tsx            # okno About + status/check update
 │     ├─ DeleteDialog.tsx           # potwierdzenie usunięcia
-│     ├─ Footer.tsx                 # wersja + „Offline • Zero telemetry”
+│     ├─ Footer.tsx                 # wersja + „No accounts • Zero telemetry”
 │     ├─ DropOverlay.tsx            # nakładka drag & drop
 │     └─ ui/                        # shadcn/ui (ręcznie dopasowane):
 │        button, card, badge, dialog, sheet, slider, switch,
 │        scroll-area, separator, sonner
 ├─ src-tauri/
-│  ├─ Cargo.toml                    # zależności Rust (windows 0.62, tauri 2, MF, updater, process)
+│  ├─ Cargo.toml                    # zależności Rust (windows 0.62, tauri 2, MF, updater, process, reqwest, rustls, regex)
 │  ├─ build.rs
 │  ├─ tauri.conf.json               # okno, assetProtocol, NSIS, createUpdaterArtifacts, updater
 │  ├─ capabilities/default.json     # uprawnienia okna/dialogu/updatera/process
@@ -160,8 +177,9 @@ tapeete/
 │     ├─ wallpaper.rs               # wątek MFPlay, WorkerW, pętla, pauzy, status events
 │     ├─ watcher.rs                 # WTS, power broadcast, timer 1200 ms (fullscreen/battery)
 │     ├─ tray.rs                    # ikona w zasobniku + menu
-│     ├─ actions.rs                 # apply_id / import_file / apply_next
-│     └─ commands.rs                # komendy Tauri (get_library, import_mp4, ...)
+│     ├─ actions.rs                 # apply_id / import_file / import_file_named / apply_next
+│     ├─ discover.rs                # Discover: parser Mixkit/Coverr, wyszukiwanie, pobieranie z walidacją, otwieranie źródła
+│     └─ commands.rs                # komendy Tauri (get_library, import_mp4, search_wallpapers, ...)
 ├─ index.html
 ├─ package.json / pnpm-lock.yaml / package-lock.json
 ├─ tailwind.config.js
@@ -174,9 +192,18 @@ tapeete/
 
 ### Komendy Tauri (Rust ↔ UI)
 
-`get_library`, `import_mp4(path, apply)`, `remove_wallpaper(id)`, `apply_wallpaper(id)`, `stop_wallpaper`, `pause_wallpaper`, `resume_wallpaper`, `toggle_wallpaper`, `apply_next`, `get_config`, `update_config(config)`, `get_status`, `get_app_info`, `list_monitors`, `open_library_folder`.
+`get_library`, `import_mp4(path, apply)`, `remove_wallpaper(id)`, `apply_wallpaper(id)`, `stop_wallpaper`, `pause_wallpaper`, `resume_wallpaper`, `toggle_wallpaper`, `apply_next`, `get_config`, `update_config(config)`, `get_status`, `get_app_info`, `list_monitors`, `open_library_folder`, `search_wallpapers(query, page)`, `download_wallpaper(id, url, title)`, `open_source_url(url)`.
 
-Zdarzenia backend → frontend: `wallpaper://status` (pełny `WallpaperStatus`) oraz `ui://open-settings` (kliknięcie „Settings” w trayu).
+Zdarzenia backend → frontend: `wallpaper://status` (pełny `WallpaperStatus`), `ui://open-settings` (kliknięcie „Settings” w trayu) oraz `discover://download` (`{ id, phase: "downloading" | "importing", received, total }`).
+
+### Sieć
+
+Aplikacja nie ma kont, analityki ani telemetrii. Ruch sieciowy wykonuje wyłącznie wtedy, gdy sam go wywołasz:
+
+- **Discover** — pobranie stron wyszukiwania Mixkit/Coverr, miniaturek i podglądów w WebView, otwarcie strony źródłowej w przeglądarce (nie w aplikacji); dopiero kliknięcie **Download** pobiera plik MP4 z CDN źródła (z nagłówkami `Referer`/`User-Agent` przeglądarki, tak jak zwykła przeglądarka).
+- **Auto-update** (gdy `autoUpdate` jest włączone) — sprawdzenie `latest.json` i pobranie instalatora z GitHub Releases; można wyłączyć w Settings.
+
+Poza tym aplikacja działa w pełni offline. Stopka mówi „No accounts • Zero telemetry”, a nie „Offline”.
 
 ---
 
@@ -262,7 +289,11 @@ Krótka lista rzeczy do sprawdzenia po `npm run tauri dev` / na zainstalowanym `
 - [ ] **Wznowienie ostatniej tapety** — po restarcie aplikacja wznawia `lastWallpaper` (status `Live`).
 - [ ] **Usuwanie** — kosz na kaflu: dialog potwierdzenia → katalog `<uuid>` znika z `%APPDATA%\com.tapeete.wallpaper\library`, a jeśli usunięto aktywną tapetę, startuje następna z biblioteki; po usunięciu ostatniej wraca empty-state Hero.
 - [ ] **Zasoby** — w Menedżerze zadań: brak procesu ffmpeg, niskie użycie CPU przy odtwarzaniu 1080p (zależne od dekodera sprzętowego), pamięć aplikacji w rozsądnych granicach (WebView2 utrzymuje współdzielony proces runtime). Po zamknięciu okna do trayu okno jest ukryte (nie zamknięte), a wideo gra dalej w wątku natywnym.
-- [ ] **Offline** — aplikacja nie wykonuje żadnych innych żądań sieciowych poza sprawdzaniem/pobieraniem auto-update (można zweryfikować w monitorze zasobów); w stopce „Offline • Zero telemetry”.
+- [ ] **Discover — wyniki i podgląd** — zakładka Discover w pasku tytułu ładuje od razu popularne klipy („abstract”), wpisanie np. `neon city` i Enter pokazuje mieszane wyniki Mixkit + Coverr; najechanie na kafelek odtwarza podgląd wideo, a gdy podgląd się nie wczyta, zostaje miniatura. „Load more” dokłada kolejne strony (na końcu „That's everything for this search.”).
+- [ ] **Discover — pobieranie i live** — kliknięcie **Download** pokazuje postęp %, potem „Setting live…”, tapeta od razu się zmienia i gra; biblioteka (po przełączeniu na Library) zawiera nowy klip z tytułem z karty, miniaturą i `meta.json`. W trakcie pobrania przyciski pozostałych kart są zablokowane; kafelek pobrany zmienia przycisk na „Set live” i pozwala ponownie go ustawić.
+- [ ] **Discover — źródło i błędy** — ikona „external link” otwiera stronę klipu w przeglądarce (tylko `mixkit.co`/`coverr.co`); przy braku sieci pojawia się czytelny błąd z „Try again”, a puste wyniki mają podpowiedź z tematami. Sprawdź, że nieudane/niepoprawne pliki nie trafiają do biblioteki, a katalog `%APPDATA%\com.tapeete.wallpaper\tmp` jest pusty po zakończeniu.
+- [ ] **Testy parserów i build** — `cargo test --manifest-path src-tauri\Cargo.toml` (testy `discover::tests::*`), `cargo check`, `npm run build` przechodzą.
+- [ ] **Offline** — bez korzystania z Discover i przy wyłączonym auto-update aplikacja nie wykonuje żadnych żądań sieciowych (można zweryfikować w monitorze zasobów); w stopce „No accounts • Zero telemetry”.
 - [ ] **Auto-update (check + download)** — z zainstalowaną starszą wersją uruchom aplikację: w tle pojawia się pigułka „Update …%” w topbarze, postęp rośnie, a w Settings → Updates status zmienia się na „downloaded. Restart to apply it.”; „Restart & install” uruchamia instalator i restartuje aplikację na nową wersję.
 - [ ] **Auto-update (błąd/offline)** — przy braku sieci Settings → Updates pokazuje czytelny błąd (bez crasha), a „Check for updates” można powtórzyć; wyłączenie „Auto-download updates” blokuje automatyczne pobieranie przy starcie.
 - [ ] **Instalator NSIS** — instalacja per-user bez UAC, skrót w menu Start, ikona w trayu (`icons/tray.png` z logo), deinstalacja usuwa pliki programu (dane w `%APPDATA%` zostają).
@@ -277,9 +308,11 @@ Krótka lista rzeczy do sprawdzenia po `npm run tauri dev` / na zainstalowanym `
 - Zmiana rozdzielczości lub układu monitorów w trakcie odtwarzania nie przelicza automatycznie pozycji istniejących okien wideo (chyba że warstwa `WorkerW` zostanie odtworzona) — w takim wypadku ponownie zastosuj tapetę (Set live / Restart), aby osadzić wideo w nowych granicach.
 - Brak podpisu kodu instalatora — SmartScreen może pokazać ostrzeżenie. (To niezależne od podpisu updatera Ed25519, który weryfikuje pobierane aktualizacje.)
 - Auto-update wymaga publicznego repozytorium, ustawionego sekretu `TAURI_SIGNING_PRIVATE_KEY` w repo oraz opublikowanego release'u `latest-windows`. Jeśli zgubisz prywatny klucz, istniejące instalacje nie przyjmą nowych aktualizacji (trzeba będzie je przeinstalować ręcznie nowym instalatorem).
+- Discover zależy od publicznego HTML/API stron Mixkit i Coverr — jeśli źródła zmienią strukturę stron, zablokują ruch albo ograniczą liczbę żądań (403/429), wyszukiwanie może zwrócić mniej wyników lub błąd do ponowienia. Coverr jest pobierany tylko ze strony 1 wyszukiwania (kolejne „Load more” to strony Mixkit); jakość pobierania to 720p (Mixkit) lub 1080p (Coverr), a nie wybór użytkownika. Aplikacja nie filtruje treści pod kątem licencji ani AI — sprawdź warunki źródła przed użyciem komercyjnym.
 
 ## Licencje i podziękowania
 
 - Ikony: [OreoUI Doodle Icons](https://doodle.oreoui.com) (MIT) — pakiet `@oreo-design/doodle-icons`; brakujące w darmowym secie glify (pause, battery, volume, volume-x, restore) dorysowane w `src/components/Doodle.tsx`.
 - Logo: `images/tapeete.png` / `images/icon.png` — odręczny monitor z kolorowymi plamami; ta sama grafika jest w `src/assets/app-icon.png` (UI), `public/icon.png` (favicon), `src-tauri/icons/` (ikony aplikacji) i `src-tauri/icons/tray.png` (zasobnik).
-- Stack: Tauri v2, React 19, TypeScript, Vite, Tailwind CSS 3.4, Radix UI, shadcn/ui, Sonner, Rust, windows-rs 0.62.
+- Stack: Tauri v2, React 19, TypeScript, Vite, Tailwind CSS 3.4, Radix UI, shadcn/ui, Sonner, Rust, windows-rs 0.62, reqwest + rustls (HTTPS w Discover/updaterze), regex.
+- Tapety z internetu (Discover): klipy pochodzą z [Mixkit](https://mixkit.co/license/) i [Coverr](https://coverr.co/license) i podlegają ich licencjom oraz prawom autorów. tapeete wyświetla tylko publiczne wyniki i pobiera pliki bezpośrednio z CDN źródeł; nie jest z nimi powiązany ani przez nie wspierany. Przed publikacją lub użyciem komercyjnym zapoznaj się z licencją konkretnego klipu na jego stronie źródłowej.

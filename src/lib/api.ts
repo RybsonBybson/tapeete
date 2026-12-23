@@ -4,6 +4,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type {
   AppConfig,
   AppInfo,
+  DiscoverDownloadProgress,
+  DiscoverItem,
   MonitorInfo,
   WallpaperItem,
   WallpaperStatus,
@@ -70,6 +72,32 @@ export function toggleWallpaper(): Promise<WallpaperStatus> {
 export function applyNext(): Promise<WallpaperStatus> {
   requireTauri();
   return invoke<WallpaperStatus>("apply_next");
+}
+
+/* ------------------------------------------------------------------ */
+/*  Discover (online MP4 wallpapers)                                   */
+/* ------------------------------------------------------------------ */
+
+export function searchWallpapers(query: string, page: number): Promise<DiscoverItem[]> {
+  requireTauri();
+  return invoke<DiscoverItem[]>("search_wallpapers", { query, page });
+}
+
+export function downloadWallpaper(id: string, url: string, title: string): Promise<WallpaperItem> {
+  requireTauri();
+  return invoke<WallpaperItem>("download_wallpaper", { id, url, title });
+}
+
+export function openDiscoverSource(url: string): Promise<void> {
+  requireTauri();
+  return invoke<void>("open_source_url", { url });
+}
+
+export function onDiscoverDownload(
+  cb: (progress: DiscoverDownloadProgress) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return Promise.resolve(() => {});
+  return listen<DiscoverDownloadProgress>("discover://download", (event) => cb(event.payload));
 }
 
 /* ------------------------------------------------------------------ */

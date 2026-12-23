@@ -1,6 +1,7 @@
+use crate::discover::DiscoverItem;
 use crate::models::{AppInfo, MonitorInfo, WallpaperItem, WallpaperStatus};
 use crate::state::{AppState, apply_auto_pauses};
-use crate::{actions, config::AppConfig, library, monitors};
+use crate::{actions, config::AppConfig, discover, library, monitors};
 use std::path::Path;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_autostart::ManagerExt;
@@ -179,4 +180,31 @@ pub async fn open_library_folder(app: AppHandle) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("Could not open the library folder: {e}"))?;
     Ok(())
+}
+
+/* ------------------------------------------------------------------ */
+/*  Discover (online MP4 wallpapers)                                   */
+/* ------------------------------------------------------------------ */
+
+#[tauri::command]
+pub async fn search_wallpapers(
+    query: String,
+    page: Option<u32>,
+) -> Result<Vec<DiscoverItem>, String> {
+    discover::search(&query, page.unwrap_or(1)).await
+}
+
+#[tauri::command]
+pub async fn download_wallpaper(
+    app: AppHandle,
+    id: String,
+    url: String,
+    title: String,
+) -> Result<WallpaperItem, String> {
+    discover::download_and_apply(&app, &id, &url, &title).await
+}
+
+#[tauri::command]
+pub async fn open_source_url(url: String) -> Result<(), String> {
+    discover::open_source(&url)
 }

@@ -221,7 +221,7 @@ export function LibraryGrid({
 
       <p className="flex items-center justify-center gap-2 pt-1 text-center text-xs text-ink-faint">
         <Icon name="shield-check" size={14} />
-        Stored locally — nothing leaves this PC.
+        Stored locally on this PC.
       </p>
     </div>
   );

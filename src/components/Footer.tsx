@@ -10,7 +10,7 @@ export function Footer({ version }: { version: string }) {
       </div>
       <div className="flex items-center gap-2">
         <Icon name="shield-check" size={15} className="text-emerald" />
-        <span>Offline • Zero telemetry</span>
+        <span>No accounts • Zero telemetry</span>
       </div>
     </footer>
   );
