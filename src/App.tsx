@@ -426,9 +426,7 @@ export default function App() {
         <div className="mx-auto w-full max-w-5xl px-8 py-10">
           {!ready ? (
             <div className="flex min-h-[52vh] flex-col items-center justify-center gap-5 text-center">
-              <div className="sketch flex h-14 w-14 -rotate-2 items-center justify-center bg-cobalt text-white">
-                <Logo className="h-9 w-9" />
-              </div>
+              <Logo className="h-14 w-14 -rotate-2" />
               <div>
                 <div className="text-sm font-semibold text-ink">
                   Waking up the wallpaper engine…

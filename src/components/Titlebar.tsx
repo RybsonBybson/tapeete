@@ -170,11 +170,8 @@ export function Titlebar({ status, monitors, onOpenSettings, onOpenAbout }: Titl
       className="relative z-30 flex h-16 shrink-0 items-center gap-3 border-b border-border bg-base pl-5 pr-2.5"
     >
       <div className="flex min-w-0 items-center gap-3" data-tauri-drag-region>
-        <div
-          data-tauri-drag-region
-          className="sketch-sm flex h-9 w-9 shrink-0 -rotate-2 items-center justify-center bg-cobalt text-white"
-        >
-          <Logo className="h-6 w-6" />
+        <div data-tauri-drag-region className="shrink-0 -rotate-2">
+          <Logo className="h-9 w-9" />
         </div>
         <div className="min-w-0" data-tauri-drag-region>
           <div

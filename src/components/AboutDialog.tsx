@@ -23,22 +23,22 @@ const FACTS: { icon: string; tint: string; text: string }[] = [
   {
     icon: "monitor",
     tint: "bg-cobalt-soft text-cobalt-light",
-    text: "Plays your .mp4 files right behind Windows desktop icons.",
+    text: "Loops your .mp4 files behind Windows desktop icons.",
   },
   {
     icon: "bolt",
     tint: "bg-emerald-soft text-emerald-light",
-    text: "Native Media Foundation playback and frame grab — no ffmpeg sidecar.",
+    text: "Lightweight native playback — nothing extra bundled.",
   },
   {
     icon: "shield-check",
     tint: "bg-coral-soft text-coral-light",
-    text: "100% offline. Zero telemetry, zero network calls.",
+    text: "Works offline. Zero telemetry.",
   },
   {
     icon: "image",
     tint: "bg-amber-soft text-amber-light",
-    text: "Hand-drawn icons by OreoUI Doodle Icons (MIT) with matching custom strokes.",
+    text: "Hand-drawn icons by OreoUI Doodle Icons (MIT).",
   },
 ];
 
@@ -74,9 +74,7 @@ export function AboutDialog({ open, onOpenChange, appInfo }: AboutDialogProps) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <div className="flex flex-col items-center text-center">
-          <div className="sketch flex h-16 w-16 -rotate-2 items-center justify-center bg-cobalt text-white">
-            <Logo className="h-10 w-10" />
-          </div>
+          <Logo className="h-16 w-16 -rotate-2" />
           <DialogHeader className="mt-4 items-center gap-1">
             <DialogTitle className="text-xl">tapeete</DialogTitle>
             <p className="text-xs font-medium text-ink-faint">
@@ -86,7 +84,7 @@ export function AboutDialog({ open, onOpenChange, appInfo }: AboutDialogProps) {
         </div>
 
         <DialogDescription className="text-center">
-          A tiny live wallpaper host that turns your own MP4 videos into the desktop background.
+          Your own MP4 videos as a live desktop wallpaper.
         </DialogDescription>
 
         <div className="space-y-2 rounded-2xl border border-border bg-sunken p-4">

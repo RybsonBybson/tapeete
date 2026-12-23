@@ -10,17 +10,19 @@ Lekki silnik tapet wideo dla Windows zbudowany w **Tauri v2** (Rust + React + Ty
 
 - **Tylko MP4** — import przez wybór pliku lub drag & drop (również wiele plików naraz).
 - **Natychmiastowy podgląd** — pierwsza klatka wideo (`t = 0`) jest wyciągana natywnie przez **Windows Media Foundation** (`IMFSourceReader` → RGB32 → JPEG ~88%) i od razu ustawiana jako statyczna tapeta Windows (`SystemParametersInfoW`), zanim wystartuje wideo.
+- **Odporność na złe pierwsze klatki** — jeśli `t = 0` jest czarne, białe lub jednolite (typowe dla fade-inu, dogrywania kodera albo pustego leadera), ekstraktor automatycznie przeskakuje do kolejnych znaczników czasu (do ~9 s, ograniczonych długością klipu) i wybiera pierwszą klatkę z realną treścią. Gdy żadna nie przejdzie progu, zostaje najlepsza znaleziona klatka, a przy całkowitym błędzie dekodowania — płaski placeholder. Bez ręcznego wybórki klatki i bez ffmpeg.
 - **Odtwarzanie za ikonami pulpitu** — bezramkowe okno (`WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`) osadzone w warstwie `WorkerW`/`Progman` przez `MFPlay` (`IMFPMediaPlayer`, sprzętowe dekodowanie przez EVR). Ikony, pasek zadań i okna działają normalnie.
 - **Zero ffmpeg** — zarówno ekstrakcja pierwszej klatki, jak i odtwarzanie korzystają wyłącznie z natywnego Media Foundation. Brak sidecara w `src-tauri/binaries/`.
 - **Auto-update (podpisany)** — `tauri-plugin-updater`: przy starcie (gdy `autoUpdate` jest włączone) aplikacja sprawdza feed `latest.json` na GitHub Releases i pobiera nowszą wersję w tle; instalacja i restart dopiero po kliknięciu „Restart & install”. Każde pobranie jest weryfikowane kluczem publicznym Ed25519 zaszytym w `tauri.conf.json`, więc podmieniony plik nie przejdzie weryfikacji. Postęp pobierania widać w topbarze (pigułka „Update …%”) oraz w Settings → Updates i About.
 - **Multi-monitor** — wybór: monitor główny, wszystkie monitory albo konkretny monitor (`monitor:\\.\DISPLAYn`).
 - **Auto-pauza** — pełny ekran/gry (`SHQueryUserNotificationState` + geometria okna na pierwszym planie), blokada sesji i wyłączony ekran (`WM_WTSSESSION_CHANGE` + `WM_POWERBROADCAST`), zasilanie z baterii (`GetSystemPowerStatus`). Po powrocie odtwarzanie wznawia się samo.
-- **Ikona w zasobniku** — zamknięcie okna ukrywa je do trayu i zwalnia pamięć widoku; menu: Open, Pause/Resume, Next wallpaper, Settings, Quit.
-- **Autostart i start ukryty** — przez `tauri-plugin-autostart` (wpis w rejestrze Windows) oraz opcję „Start minimized to tray”.
+- **Ikona aplikacji i zasobnika** — `images/icon.png` (odręczny monitor z kolorowymi plamami na białym tle, ten sam co `images/tapeete.png`) trafia do wszystkich ikon aplikacji (`src-tauri/icons/`) oraz `tray.png`; w UI `Logo.tsx` pokazuje dokładnie tę samą grafikę (titlebar, About, ekran ładowania), a favicon to `public/icon.png`. Nie ma już niebieskiego kafelka z białym glifem.
+- **Zachowanie w tle** — zamknięcie okna (X) ukrywa je do zasobnika i nie zatrzymuje tapety; odtwarzanie działa dalej w natywnym wątku, a auto-pauza nadal obowiązuje. Lewy klik na ikonę w trayu przywraca okno, menu tray daje Open, Pause/Resume, Next wallpaper, Settings oraz Quit — dopiero Quit kończy wątek odtwarzania i zamyka proces.
+- **Autostart i start ukryty** — przez `tauri-plugin-autostart` (wpis w rejestrze Windows) oraz opcję „Start in tray”.
 - **Jeden egzemplarz aplikacji** — `tauri-plugin-single-instance`.
 - **Zero bloatu** — biblioteka w UI używa wyłącznie statycznych miniatur `preview.jpg` (`loading="lazy"`, `decoding="async"`), nigdy znacznika `<video>`.
-- **Wygląd** — odręczny styl spójny z logo `images/tapeete.png` (monitor narysowany grubą kreską), płaskie kolory bez gradientów: baza `#0F1013`, powierzchnie `#17181D`, obramowania `#2A2C34`, kobalt `#4276C4`, zieleń `#289443`, magenta `#B5348E`, rdza `#C45C43`; logo odwzorowane inline w `Logo.tsx` (dziedziczy `currentColor`), ikony **OreoUI Doodle Icons** (MIT) + kilka własnych stroke'ów w tym samym stylu (pause, battery, volume, volume-x, restore).
-- **Minimalistyczne ustawienia** — cztery zwarte sekcje (Playback, Display, Auto-pause, Startup): krótkie etykiety, przełączniki i pigułki zamiast rozbudowanych opisów; wszystko zapisuje się natychmiast.
+- **Wygląd** — odręczny styl spójny z logo `images/tapeete.png` (monitor narysowany grubą kreską), płaskie kolory bez gradientów: baza `#0F1013`, powierzchnie `#17181D`, obramowania `#2A2C34`, kobalt `#4276C4`, zieleń `#289443`, magenta `#B5348E`, rdza `#C45C43`; ikony **OreoUI Doodle Icons** (MIT) + kilka własnych stroke'ów w tym samym stylu (pause, battery, volume, volume-x, restore).
+- **Minimalistyczne ustawienia** — cztery zwarte sekcje (Playback, Display, Auto-pause, Startup) plus krótka notka „w tle” i sekcja Updates: krótkie etykiety, przełączniki i pigułki zamiast rozbudowanych opisów; wszystko zapisuje się natychmiast.
 
 ---
 
@@ -30,11 +32,27 @@ Lekki silnik tapet wideo dla Windows zbudowany w **Tauri v2** (Rust + React + Ty
 
 1. Wybierasz plik `.mp4` (dialog) lub upuszczasz go na okno.
 2. Plik jest kopiowany do biblioteki: `%APPDATA%\com.tapeete.wallpaper\library\<uuid>\video.mp4`.
-3. Media Foundation dekoduje klatkę `t = 0` i zapisuje `preview.jpg` (jakość 88) obok wideo; przy niepowodzeniu powstaje płaski placeholder. Zapisywany jest `meta.json` (tytuł, rozdzielczość, czas, źródłowe FPS, rozmiar). **Orientacja:** bufor RGB32 bywa top-down lub bottom-up — kod sprawdza znak `MF_MT_DEFAULT_STRIDE` (dodatni = top-down, ujemny = bottom-up) i odwraca wiersze tylko dla bottom-up, więc pierwsza klatka nigdy nie jest do góry nogami.
+3. Media Foundation dekoduje pierwszą sensowną klatkę i zapisuje `preview.jpg` (jakość 88) obok wideo; przy niepowodzeniu powstaje płaski placeholder. Zapisywany jest `meta.json` (tytuł, rozdzielczość, czas, źródłowe FPS, rozmiar). **Złe pierwsze klatki:** kandydaci to `t = 0` oraz 350, 700, 1100, 1600, 2200, 3000, 4000, 5500, 7500 i 9000 ms (przycięte do długości klipu minus 250 ms). Klatka jest odrzucana, gdy >90% próbek jest prawie czarna, >94% prawie biała lub wariancja jasności jest zbyt niska (jednolita plama); brana jest pierwsza dobra, a w ostateczności najlepiej oceniona. **Orientacja:** bufor RGB32 bywa top-down lub bottom-up — kod sprawdza znak `MF_MT_DEFAULT_STRIDE` (dodatni = top-down, ujemny = bottom-up) i odwraca wiersze tylko dla bottom-up, więc pierwsza klatka nigdy nie jest do góry nogami.
 4. `preview.jpg` **natychmiast** staje się tapetą pulpitu przez `SystemParametersInfoW(SPI_SETDESKWALLPAPER, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE)`.
 5. Silnik wideo startuje odtwarzanie w pętli za ikonami (koniec klipu wykrywany przez `GetState() == MFP_MEDIAPLAYER_STATE_STOPPED` → `SetPosition(0)` → `Play()`).
 
 Przy imporcie wielu plików wszystkie trafiają do biblioteki, a ostatni z nich zostaje uruchomiony na żywo.
+
+### Praca w tle — co dokładnie się dzieje
+
+| Akcja | Co robi aplikacja | Czy tapeta gra? |
+| --- | --- | --- |
+| Zamknięcie okna (X) | Okno zostaje ukryte w zasobniku (`CloseRequested` → `hide()`), proces żyje | Tak, dalej w natywnym wątku |
+| Minimalizacja | Zwykłe zwinięcie do paska zadań | Tak |
+| Lewy klik na ikonę tray | Przywraca i fokusuje okno | Tak, bez przerwy |
+| Tray → Pause / Resume | Pauza/wznowienie odtwarzania | Zależnie od stanu |
+| Tray → Next wallpaper | Przełącza na następny plik z biblioteki | Tak |
+| Tray → Settings | Otwiera okno i panel ustawień | Tak |
+| Tray → Quit | `controller.shutdown()` zatrzymuje wątek MFPlay i kończy proces | Nie — zostaje ostatnia klatka/statyczna tapeta |
+| Start in tray | Start ukryty, po ~0,8 s wznawiany jest `lastWallpaper` | Tak, jeśli był zapisany |
+| Auto-update | Gdy `autoUpdate` włączone: sprawdzenie i pobieranie w tle przy starcie; instalacja dopiero po „Restart & install” | Tak, aktualizacja nie przerywa tapety do restartu |
+
+Zamknięcie okna nie zwalnia procesu WebView2 — okno jest tylko ukryte, więc otwarcie z trayu jest natychmiastowe. Auto-pauza (pełny ekran, blokada, ekran wyłączony, bateria) działa również wtedy, gdy okno jest ukryte.
 
 ### Auto-pauza — co jest czym
 
@@ -92,13 +110,15 @@ tapeete/
 ├─ .github/
 │  └─ workflows/
 │     └─ windows-release.yml        # CI: build NSIS + GitHub Release (nightly-<sha> + latest-windows)
-├─ images/                          # logo.svg + ikony aplikacji (PNG), weryfikowane w CI
+├─ images/                          # tapeete.png + icon.png i ikony PNG, weryfikowane w CI
 ├─ public/
-│  └─ logo.svg                      # favicon (kobaltowy kafelek + odręczny monitor)
+│  └─ icon.png                      # favicon (ta sama grafika co ikona aplikacji)
 ├─ src/
 │  ├─ App.tsx                       # stan, import, drag&drop, zdarzenia, auto-update, dialogi
 │  ├─ main.tsx                      # root + UpdateProvider
 │  ├─ index.css                     # tokeny, płaskie tło, scrollbar
+│  ├─ assets/
+│  │  └─ app-icon.png               # kopia images/icon.png dla Logo.tsx
 │  ├─ lib/
 │  │  ├─ api.ts                     # wrappery invoke/listen/convertFileSrc
 │  │  ├─ updater.ts                 # hook useUpdater: check / download / install / relaunch
@@ -106,7 +126,7 @@ tapeete/
 │  │  └─ utils.ts                   # formatowanie, etykiety statusów, cn()
 │  └─ components/
 │     ├─ Doodle.tsx                 # Icon: OreoUI DoodleIcon + własne stroke'i
-│     ├─ Logo.tsx                   # logo inline (dziedziczy currentColor)
+│     ├─ Logo.tsx                   # prawdziwa ikona aplikacji (src/assets/app-icon.png)
 │     ├─ UpdateProvider.tsx         # kontekst auto-update dla topbaru, Settings i About
 │     ├─ Titlebar.tsx               # pasek tytułu + status pills + pigułka update + przyciski okna
 │     ├─ Hero.tsx                   # empty-state z CTA „Import MP4”
@@ -126,7 +146,7 @@ tapeete/
 │  ├─ build.rs
 │  ├─ tauri.conf.json               # okno, assetProtocol, NSIS, createUpdaterArtifacts, updater
 │  ├─ capabilities/default.json     # uprawnienia okna/dialogu/updatera/process
-│  ├─ icons/                        # ikony aplikacji + tray.png
+│  ├─ icons/                        # ikony aplikacji + tray.png z tego samego logo (images/icon.png)
 │  └─ src/
 │     ├─ main.rs / lib.rs           # setup, pluginy (updater, process), tray, watcher, close→hide
 │     ├─ config.rs                  # AppConfig (load/save/sanitize)
@@ -134,7 +154,7 @@ tapeete/
 │     ├─ state.rs                   # AppState + apply_auto_pauses()
 │     ├─ media.rs                   # OnceLock MFStartup, COM, wide strings
 │     ├─ monitors.rs                # EnumDisplayMonitors → MonitorInfo, targety
-│     ├─ thumbnail.rs               # SourceReader → RGB32 → preview.jpg + placeholder
+│     ├─ thumbnail.rs               # SourceReader → RGB32 → preview.jpg (auto-skip czarnych/jednolitych klatek) + placeholder
 │     ├─ library.rs                 # meta.json CRUD, cleanup_stale
 │     ├─ desktop.rs                 # SPI_SETDESKWALLPAPER
 │     ├─ wallpaper.rs               # wątek MFPlay, WorkerW, pętla, pauzy, status events
@@ -208,7 +228,7 @@ Plik wykonywalny bez instalatora: `src-tauri\target\release\tapeete.exe`.
 Workflow `.github/workflows/windows-release.yml` uruchamia się przy `push` na `main` oraz ręcznie (`workflow_dispatch`). Na `windows-latest`:
 
 1. instaluje pnpm 9, Node 22 (cache pnpm), Rust stable-msvc (cache Cargo przez `Swatinem/rust-cache`),
-2. weryfikuje komplet plików w `images/` (w tym `images/logo.svg`) i istnienie modułów natywnego Media Foundation (bez sidecara ffmpeg),
+2. weryfikuje komplet plików w `images/` (tapeete.png, icon.png i rozmiary ikon) i istnienie modułów natywnego Media Foundation (bez sidecara ffmpeg),
 3. sprawdza obecność sekretu `TAURI_SIGNING_PRIVATE_KEY` (bez niego przerywa z instrukcją),
 4. `pnpm install --frozen-lockfile`, `pnpm build`,
 5. ustawia wersję nightly `0.1.<github.run_number>` w `tauri.conf.json`, `Cargo.toml` i `package.json`, żeby każdy build był nowszy w SemVer,
@@ -228,6 +248,7 @@ Krótka lista rzeczy do sprawdzenia po `npm run tauri dev` / na zainstalowanym `
 - [ ] **Import przez przycisk** — „Import MP4” otwiera dialog z filtrem `.mp4`; po wyborze plik pojawia się w bibliotece z miniaturą pierwszej klatki.
 - [ ] **Natychmiastowa tapeta** — w momencie importu tapeta pulpitu zmienia się na `preview.jpg`, a chwilę później zaczyna się odtwarzanie wideo.
 - [ ] **Orientacja pierwszej klatki** — miniatura `preview.jpg` (a więc i tapeta statyczna) jest prawidłowo obrócona dla klipów z metadanymi top-down i bottom-up (sprawdź np. plik nagrany telefonem); nic nie jest do góry nogami ani lustrzane.
+- [ ] **Zła pierwsza klatka** — klip zaczynający się od czerni/bieli/jednolitego koloru (np. fade-in) dostaje miniaturę z pierwszej sensownej klatki (do ~9 s), a nie czarny kwadrat; jeśli cały klip jest jednolity, pokazuje najlepszą klatkę/placeholder.
 - [ ] **Ikony i okna** — ikony pulpitu są klikalne, okna rysują się nad wideo, kliknięcia w pulpit nie trafiają do okna wideo; brak migotania przy odświeżaniu pulpitu.
 - [ ] **Drag & drop** — upuszczenie jednego `.mp4` (start od razu), kilku `.mp4` (ostatni startuje, reszta w bibliotece) oraz pliku `.txt`/`.mkv` (czytelny komunikat, plik pomijany); nakładka „Drop MP4 to go live” znika po opuszczeniu okna.
 - [ ] **Multi-monitor** — w Settings → Display: „Primary display”, „All displays” i konkretny monitor; zmiana celu przebudowuje wideo na wskazanych ekranach.
@@ -236,15 +257,15 @@ Krótka lista rzeczy do sprawdzenia po `npm run tauri dev` / na zainstalowanym `
 - [ ] **Auto-pauza** — uruchom grę/wideo pełnoekranowe → status `Paused · Fullscreen app`; wyjdź → `Live`. Zablokuj sesję (`Win+L`) → pauza; odblokuj → powrót. Wyłącz/wygasz ekran → pauza. Włącz „Pause on battery”, odłącz zasilanie → `Paused · On battery`.
 - [ ] **Mute / Volume** — domyślnie wyciszone; po wyłączeniu „Muted” suwak głośności działa natychmiast, a wartość zapisuje się w `config.json`.
 - [ ] **FPS** — wybór 24/30/60 zapisuje się w `config.json` i jest widoczny w statusie/UI (pamiętaj o zastrzeżeniu o braku twardego limitu klatek opisanym wyżej).
-- [ ] **Tray** — zamknięcie okna chowa je do zasobnika (aplikacja dalej gra); menu: Open, Pause/Resume, Next wallpaper, Settings (otwiera okno + panel ustawień), Quit (kończy proces i odtwarzanie). Lewy klik na ikonę przywraca okno.
+- [ ] **Tray / praca w tle** — zamknięcie okna chowa je do zasobnika (okno zostaje ukryte, aplikacja dalej gra i reaguje na auto-pauzę); menu: Open, Pause/Resume, Next wallpaper, Settings (otwiera okno + panel ustawień), Quit (kończy wątek odtwarzania i proces — tapeta przestaje grać). Lewy klik na ikonę przywraca okno. Ikona w trayu i w pasku zadań to odręczny monitor z logo, a nie niebieski kafelek.
 - [ ] **Autostart** — włączenie „Launch at sign-in” dodaje wpis w rejestrze (`HKCU\...\Run`), wyłączenie go usuwa; „Start minimized to tray” powoduje start bez pokazywania okna.
 - [ ] **Wznowienie ostatniej tapety** — po restarcie aplikacja wznawia `lastWallpaper` (status `Live`).
 - [ ] **Usuwanie** — kosz na kaflu: dialog potwierdzenia → katalog `<uuid>` znika z `%APPDATA%\com.tapeete.wallpaper\library`, a jeśli usunięto aktywną tapetę, startuje następna z biblioteki; po usunięciu ostatniej wraca empty-state Hero.
-- [ ] **Zasoby** — w Menedżerze zadań: brak procesu ffmpeg, niskie użycie CPU przy odtwarzaniu 1080p (zależne od dekodera sprzętowego), pamięć aplikacji w rozsądnych granicach (WebView2 utrzymuje współdzielony proces runtime). Po zamknięciu okna do trayu widok jest ukrywany i zwalniany, a wideo gra dalej w wątku natywnym.
+- [ ] **Zasoby** — w Menedżerze zadań: brak procesu ffmpeg, niskie użycie CPU przy odtwarzaniu 1080p (zależne od dekodera sprzętowego), pamięć aplikacji w rozsądnych granicach (WebView2 utrzymuje współdzielony proces runtime). Po zamknięciu okna do trayu okno jest ukryte (nie zamknięte), a wideo gra dalej w wątku natywnym.
 - [ ] **Offline** — aplikacja nie wykonuje żadnych innych żądań sieciowych poza sprawdzaniem/pobieraniem auto-update (można zweryfikować w monitorze zasobów); w stopce „Offline • Zero telemetry”.
 - [ ] **Auto-update (check + download)** — z zainstalowaną starszą wersją uruchom aplikację: w tle pojawia się pigułka „Update …%” w topbarze, postęp rośnie, a w Settings → Updates status zmienia się na „downloaded. Restart to apply it.”; „Restart & install” uruchamia instalator i restartuje aplikację na nową wersję.
 - [ ] **Auto-update (błąd/offline)** — przy braku sieci Settings → Updates pokazuje czytelny błąd (bez crasha), a „Check for updates” można powtórzyć; wyłączenie „Auto-download updates” blokuje automatyczne pobieranie przy starcie.
-- [ ] **Instalator NSIS** — instalacja per-user bez UAC, skrót w menu Start, ikona w trayu (`icons/tray.png`), deinstalacja usuwa pliki programu (dane w `%APPDATA%` zostają).
+- [ ] **Instalator NSIS** — instalacja per-user bez UAC, skrót w menu Start, ikona w trayu (`icons/tray.png` z logo), deinstalacja usuwa pliki programu (dane w `%APPDATA%` zostają).
 - [ ] **CI** — push na `main` publikuje release `nightly-<sha>` (instalator `.exe`, `.exe.sig`, `.sha256`, `latest.json`) oraz ruchomy release `latest-windows` z instalatorem i feedem `latest.json`; wersja to `0.1.<run_number>`, więc kolejny build jest nowszy. Bez sekretu `TAURI_SIGNING_PRIVATE_KEY` workflow zatrzymuje się z instrukcją.
 
 ---
@@ -260,5 +281,5 @@ Krótka lista rzeczy do sprawdzenia po `npm run tauri dev` / na zainstalowanym `
 ## Licencje i podziękowania
 
 - Ikony: [OreoUI Doodle Icons](https://doodle.oreoui.com) (MIT) — pakiet `@oreo-design/doodle-icons`; brakujące w darmowym secie glify (pause, battery, volume, volume-x, restore) dorysowane w `src/components/Doodle.tsx`.
-- Logo: `images/tapeete.png` — odręczny monitor; wektorowa wersja inline w `src/components/Logo.tsx` i favicon `public/logo.svg`.
+- Logo: `images/tapeete.png` / `images/icon.png` — odręczny monitor z kolorowymi plamami; ta sama grafika jest w `src/assets/app-icon.png` (UI), `public/icon.png` (favicon), `src-tauri/icons/` (ikony aplikacji) i `src-tauri/icons/tray.png` (zasobnik).
 - Stack: Tauri v2, React 19, TypeScript, Vite, Tailwind CSS 3.4, Radix UI, shadcn/ui, Sonner, Rust, windows-rs 0.62.

@@ -110,7 +110,7 @@ function UpdatesGroup({
   const showProgress =
     state.phase === "downloading" || state.phase === "ready" || state.phase === "installing";
 
-  let summary = "Signed builds, delivered straight from GitHub Releases.";
+  let summary = "Signed builds from GitHub Releases.";
   if (state.phase === "checking") {
     summary = "Checking GitHub Releases for a newer version…";
   } else if (state.phase === "up-to-date") {
@@ -326,7 +326,7 @@ export function SettingsSheet({
                   </div>
                 </div>
                 <p className="mt-1.5 text-[11px] leading-relaxed text-ink-faint">
-                  Preference only — native playback follows the clip&apos;s own pacing.
+                  Saved preference — playback keeps the clip&apos;s own pace.
                 </p>
               </div>
 
@@ -454,6 +454,14 @@ export function SettingsSheet({
                 />
               </Row>
             </Group>
+
+            <div className="flex items-start gap-2.5 rounded-2xl border border-border bg-sunken px-3.5 py-3 text-[11px] leading-relaxed text-ink-faint">
+              <Icon name="info" size={15} className="mt-0.5 shrink-0 text-cobalt" />
+              <span>
+                Closing the window hides it to the tray; your wallpaper keeps playing. Quit from
+                the tray stops it.
+              </span>
+            </div>
 
             <UpdatesGroup
               version={version}

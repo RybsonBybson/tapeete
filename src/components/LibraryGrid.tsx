@@ -171,9 +171,7 @@ export function LibraryGrid({
               {items.length} {items.length === 1 ? "wallpaper" : "wallpapers"}
             </Badge>
           </div>
-          <p className="mt-2 text-sm text-ink-muted">
-            Pick a tile to send it live. Static previews keep memory low.
-          </p>
+          <p className="mt-2 text-sm text-ink-muted">Pick a tile to send it live.</p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -223,7 +221,7 @@ export function LibraryGrid({
 
       <p className="flex items-center justify-center gap-2 pt-1 text-center text-xs text-ink-faint">
         <Icon name="shield-check" size={14} />
-        Copied to your local AppData library. Nothing leaves this PC.
+        Stored locally — nothing leaves this PC.
       </p>
     </div>
   );

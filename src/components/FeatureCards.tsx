@@ -14,21 +14,20 @@ const FEATURES: Feature[] = [
     tint: "bg-cobalt-soft text-cobalt-light",
     title: "Behind your icons",
     description:
-      "Loops on the real Windows desktop layer. Shortcuts, the taskbar and windows keep working.",
+      "Loops behind your desktop icons. Shortcuts, taskbar and windows keep working.",
   },
   {
     icon: "bolt",
     tint: "bg-emerald-soft text-emerald-light",
     title: "Feather-light",
-    description:
-      "Native Media Foundation playback. No ffmpeg sidecar, no bundled browser engine.",
+    description: "Lightweight native playback. Nothing extra bundled.",
   },
   {
     icon: "shield-check",
     tint: "bg-coral-soft text-coral-light",
     title: "Pauses itself",
     description:
-      "Fullscreen apps, lock screen, display-off and battery. Resumes right where it stopped.",
+      "Steps aside for fullscreen apps, lock screen, display-off and battery. Resumes where it stopped.",
   },
 ];
 

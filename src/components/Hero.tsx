@@ -12,7 +12,7 @@ export function Hero({ importing, onImport }: HeroProps) {
     <section className="flex flex-col items-center pt-6 text-center">
       <Badge variant="cobalt" className="gap-2 px-3 py-1.5 text-[11px] uppercase tracking-[0.16em]">
         <Icon name="videocam" size={14} />
-        MP4 only · native playback
+        MP4 only · live wallpaper
       </Badge>
 
       <h1 className="mt-7 max-w-3xl text-balance text-5xl font-bold leading-[1.06] tracking-tight text-ink sm:text-6xl">
@@ -35,8 +35,8 @@ export function Hero({ importing, onImport }: HeroProps) {
       </h1>
 
       <p className="mt-7 max-w-lg text-pretty text-base leading-relaxed text-ink-muted">
-        Drop in an .mp4 and it loops behind your desktop icons. The first frame becomes your
-        wallpaper instantly, then playback starts.
+        Drop in an .mp4. It becomes your wallpaper instantly, then loops behind your desktop
+        icons.
       </p>
 
       <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
@@ -52,7 +52,7 @@ export function Hero({ importing, onImport }: HeroProps) {
 
       <p className="mt-5 flex items-center gap-2 text-xs text-ink-faint">
         <Icon name="file-plus" size={15} />
-        or drag &amp; drop .mp4 files anywhere in this window
+        or drag &amp; drop .mp4 files anywhere
       </p>
     </section>
   );

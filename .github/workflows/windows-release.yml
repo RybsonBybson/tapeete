@@ -53,7 +53,6 @@ jobs:
         shell: pwsh
         run: |
           $required = @(
-            'images/logo.svg',
             'images/tapeete.png',
             'images/icon.png',
             'images/32x32.png',
@@ -214,7 +213,7 @@ jobs:
 
             ### What is inside
             - Native Windows Media Foundation playback behind desktop icons (WorkerW)
-            - First-frame MP4 to JPEG preview via Media Foundation SourceReader (upright)
+            - First-frame MP4 to JPEG preview via Media Foundation SourceReader (upright, skips black/blank opening frames)
             - Tray icon, autostart, fullscreen / lock / display-off / battery auto-pause
             - Signed in-app auto-updater (checks and pre-downloads new nightlies)
             - No ffmpeg sidecar, no telemetry, fully offline at runtime

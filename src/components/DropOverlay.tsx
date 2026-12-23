@@ -12,8 +12,8 @@ export function DropOverlay({ visible }: { visible: boolean }) {
           Drop MP4 to go live
         </h2>
         <p className="mt-3 max-w-sm text-sm leading-relaxed text-ink-muted">
-          Your video is copied into the library, its first frame becomes the wallpaper
-          instantly, then playback starts behind your icons.
+          Your video joins the library, its first frame becomes the wallpaper, then playback
+          starts behind your icons.
         </p>
         <div className="mt-6 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-ink-faint">
           <Icon name="videocam" size={15} />
