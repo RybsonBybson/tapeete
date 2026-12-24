@@ -1,9 +1,35 @@
+use crate::models::WallpaperStatus;
 use crate::state::AppState;
 use crate::actions;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager};
+
+/// Mirrors the wallpaper state in the tray tooltip, so hovering the tray icon
+/// tells you whether the wallpaper is live, paused (and why) or idle.
+pub fn sync_tooltip(app: &AppHandle, status: &WallpaperStatus) {
+    let label = if status.active_id.is_none() {
+        "tapeete · idle".to_string()
+    } else if status.playing {
+        "tapeete · live".to_string()
+    } else if status.user_paused {
+        "tapeete · paused".to_string()
+    } else {
+        let reason = match status.paused_reason.as_deref() {
+            Some("locked") => "session locked",
+            Some("display") => "display off",
+            Some("fullscreen") => "fullscreen app",
+            Some("battery") => "on battery",
+            Some("suspended") => "sleeping",
+            _ => "paused",
+        };
+        format!("tapeete · paused ({reason})")
+    };
+    if let Some(tray) = app.tray_by_id("tapeete-tray") {
+        let _ = tray.set_tooltip(Some(label));
+    }
+}
 
 pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -58,6 +84,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+    if let Some(state) = app.try_state::<AppState>() {
+        sync_tooltip(app, &state.controller.status());
+    }
     Ok(())
 }
 

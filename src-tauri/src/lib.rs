@@ -120,6 +120,7 @@ pub fn run() {
             commands::apply_next,
             commands::get_config,
             commands::update_config,
+            commands::preview_volume,
             commands::get_status,
             commands::get_app_info,
             commands::list_monitors,

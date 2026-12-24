@@ -18,6 +18,47 @@ const QUALITY_OPTIONS = [
 
 const MAX_PAGE = 16;
 
+const SAVED_SEARCH_KEY = "tapeete.discover.lastSearch";
+
+interface SavedSearch {
+  query: string;
+  quality: string;
+}
+
+/** The last search survives restarts (local only, never leaves this PC). */
+function readSavedSearch(): SavedSearch {
+  try {
+    if (typeof window === "undefined") return { query: "", quality: "" };
+    const raw = window.localStorage.getItem(SAVED_SEARCH_KEY);
+    if (!raw) return { query: "", quality: "" };
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return { query: "", quality: "" };
+    const record = parsed as { query?: unknown; quality?: unknown };
+    const query =
+      typeof record.query === "string" ? record.query.trim().slice(0, 120) : "";
+    const rawQuality = typeof record.quality === "string" ? record.quality : "";
+    const quality = QUALITY_OPTIONS.some((option) => option.value === rawQuality)
+      ? rawQuality
+      : "";
+    return { query, quality };
+  } catch {
+    return { query: "", quality: "" };
+  }
+}
+
+function writeSavedSearch(search: SavedSearch) {
+  try {
+    if (typeof window === "undefined") return;
+    if (!search.query && !search.quality) {
+      window.localStorage.removeItem(SAVED_SEARCH_KEY);
+    } else {
+      window.localStorage.setItem(SAVED_SEARCH_KEY, JSON.stringify(search));
+    }
+  } catch {
+    // Storage can be unavailable; restoring the last search is best-effort.
+  }
+}
+
 interface DownloadState {
   id: string;
   phase: DiscoverDownloadProgress["phase"];
@@ -27,6 +68,8 @@ interface DownloadState {
 
 interface DiscoverViewProps {
   active: boolean;
+  focusSearchNonce: number;
+  libraryIds: ReadonlySet<string>;
   onDownloaded: (item: WallpaperItem) => Promise<void>;
   onApplyExisting: (id: string) => Promise<void>;
 }
@@ -51,10 +94,17 @@ function SkeletonGrid() {
   );
 }
 
-export function DiscoverView({ active, onDownloaded, onApplyExisting }: DiscoverViewProps) {
-  const [input, setInput] = useState("");
-  const [query, setQuery] = useState("");
-  const [quality, setQuality] = useState("");
+export function DiscoverView({
+  active,
+  focusSearchNonce,
+  libraryIds,
+  onDownloaded,
+  onApplyExisting,
+}: DiscoverViewProps) {
+  const [initialSearch] = useState(readSavedSearch);
+  const [input, setInput] = useState(initialSearch.query);
+  const [query, setQuery] = useState(initialSearch.query);
+  const [quality, setQuality] = useState(initialSearch.quality);
   const [items, setItems] = useState<DiscoverItem[]>([]);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
@@ -72,6 +122,8 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
 
   const runSearch = useCallback(
     async (nextQuery: string, nextQuality: string, reset: boolean) => {
+      if (reset) writeSavedSearch({ query: nextQuery, quality: nextQuality });
+
       if (!api.isTauriRuntime()) {
         setQuery(nextQuery);
         setQuality(nextQuality);
@@ -136,12 +188,26 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
     [page]
   );
 
-  /* Start with popular wallpapers the first time the tab becomes visible. */
+  /* Start with the last search, or popular picks on first run, once visible. */
   useEffect(() => {
     if (!active || startedRef.current) return;
     startedRef.current = true;
-    void runSearch("", "", true);
-  }, [active, runSearch]);
+    void runSearch(initialSearch.query, initialSearch.quality, true);
+  }, [active, initialSearch, runSearch]);
+
+  /* `/` or Ctrl+K puts the cursor in the search box. */
+  useEffect(() => {
+    if (!active || focusSearchNonce === 0) return;
+    const field = inputRef.current;
+    if (!field) return;
+    field.focus();
+    field.select();
+  }, [active, focusSearchNonce]);
+
+  /* Never decode a hover preview while the Discover tab is hidden. */
+  useEffect(() => {
+    if (!active) setHoveredId(null);
+  }, [active]);
 
   /* Live download progress emitted by the Rust backend. */
   useEffect(() => {
@@ -178,7 +244,7 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
   };
 
   const chooseQuality = (nextQuality: string) => {
-    if (nextQuality === quality && !loading) return;
+    if (nextQuality === quality) return;
     void runSearch(input.trim(), nextQuality, true);
   };
 
@@ -258,22 +324,39 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
               type="search"
               value={input}
               onChange={(event) => setInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return;
+                if (input) {
+                  event.preventDefault();
+                  setInput("");
+                } else {
+                  inputRef.current?.blur();
+                }
+              }}
               placeholder="Search wallpapers (neon city, space, rain...)"
               aria-label="Search free MP4 wallpapers"
+              title="Search free MP4 wallpapers (press / to focus, Ctrl+K from anywhere, Esc to clear)"
               autoComplete="off"
               spellCheck={false}
-              className="h-11 w-full rounded-full border border-border bg-sunken pl-11 pr-11 text-sm text-ink outline-none transition-colors placeholder:text-ink-faint focus:border-cobalt [&::-webkit-search-cancel-button]:hidden"
+              className="peer h-11 w-full rounded-full border border-border bg-sunken pl-11 pr-11 text-sm text-ink outline-none transition-colors placeholder:text-ink-faint focus:border-cobalt [&::-webkit-search-cancel-button]:hidden"
             />
-            {input && (
+            {input ? (
               <button
                 type="button"
                 aria-label="Clear search"
-                title="Clear"
+                title="Clear (Esc)"
                 onClick={clearInput}
                 className="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-ink-faint outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-cobalt/70"
               >
                 <Icon name="x" size={15} />
               </button>
+            ) : (
+              <kbd
+                aria-hidden="true"
+                className="pointer-events-none absolute right-3 top-1/2 hidden h-6 min-w-6 -translate-y-1/2 items-center justify-center rounded-md border border-border bg-surface-2 px-1.5 text-[10px] font-semibold text-ink-faint peer-focus:hidden sm:inline-flex"
+              >
+                /
+              </kbd>
             )}
           </div>
           <Button type="submit" className="h-11 px-6" disabled={loading}>
@@ -382,31 +465,37 @@ export function DiscoverView({ active, onDownloaded, onApplyExisting }: Discover
             className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3"
             aria-busy={loadingMore}
           >
-            {items.map((item) => (
-              <DiscoverCard
-                key={item.id}
-                item={item}
-                appliedId={applied[item.id]}
-                download={download}
-                anyDownloadActive={download !== null}
-                showPreview={
-                  hoveredId === item.id && !brokenPreviews[item.id] && Boolean(item.previewUrl)
-                }
-                onHover={(hovering) =>
-                  setHoveredId((current) =>
-                    hovering ? item.id : current === item.id ? null : current
-                  )
-                }
-                onPreviewError={() =>
-                  setBrokenPreviews((previous) => ({ ...previous, [item.id]: true }))
-                }
-                onDownload={() => void handleDownload(item)}
-                onApplyExisting={() => {
-                  if (applied[item.id]) void onApplyExisting(applied[item.id]);
-                }}
-                onOpenSource={() => void openSource(item)}
-              />
-            ))}
+            {items.map((item) => {
+              const appliedId =
+                applied[item.id] && libraryIds.has(applied[item.id])
+                  ? applied[item.id]
+                  : undefined;
+              return (
+                <DiscoverCard
+                  key={item.id}
+                  item={item}
+                  appliedId={appliedId}
+                  download={download}
+                  anyDownloadActive={download !== null}
+                  showPreview={
+                    hoveredId === item.id && !brokenPreviews[item.id] && Boolean(item.previewUrl)
+                  }
+                  onHover={(hovering) =>
+                    setHoveredId((current) =>
+                      hovering ? item.id : current === item.id ? null : current
+                    )
+                  }
+                  onPreviewError={() =>
+                    setBrokenPreviews((previous) => ({ ...previous, [item.id]: true }))
+                  }
+                  onDownload={() => void handleDownload(item)}
+                  onApplyExisting={() => {
+                    if (appliedId) void onApplyExisting(appliedId);
+                  }}
+                  onOpenSource={() => void openSource(item)}
+                />
+              );
+            })}
           </div>
 
           <div className="flex flex-col items-center gap-2 pt-1">

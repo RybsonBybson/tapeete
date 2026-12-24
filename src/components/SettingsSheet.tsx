@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Icon } from "@/components/Doodle";
 import { useUpdate } from "@/components/UpdateProvider";
 import { Badge } from "@/components/ui/badge";
@@ -222,6 +222,44 @@ function UpdatesGroup({
           )}
         </div>
       </div>
+    </Group>
+  );
+}
+
+const SHORTCUTS: { label: string; keys: string[] }[] = [
+  { label: "Library", keys: ["Ctrl", "1"] },
+  { label: "Discover", keys: ["Ctrl", "2"] },
+  { label: "Search Discover", keys: ["Ctrl", "K"] },
+  { label: "Focus search or filter", keys: ["/"] },
+  { label: "Clear or leave a search field", keys: ["Esc"] },
+  { label: "Open settings", keys: ["Ctrl", ","] },
+];
+
+function ShortcutsGroup() {
+  return (
+    <Group icon="key" title="Shortcuts">
+      {SHORTCUTS.map((shortcut) => (
+        <div
+          key={shortcut.label}
+          className="flex min-h-[42px] items-center justify-between gap-4 py-2"
+        >
+          <span className="text-sm text-ink">{shortcut.label}</span>
+          <span className="flex shrink-0 items-center gap-1">
+            {shortcut.keys.map((key, index) => (
+              <Fragment key={key}>
+                {index > 0 && (
+                  <span aria-hidden="true" className="text-[10px] font-semibold text-ink-faint">
+                    +
+                  </span>
+                )}
+                <kbd className="inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-border bg-surface-2 px-1.5 font-sans text-[10px] font-semibold text-ink-muted">
+                  {key}
+                </kbd>
+              </Fragment>
+            ))}
+          </span>
+        </div>
+      ))}
     </Group>
   );
 }
@@ -468,6 +506,8 @@ export function SettingsSheet({
               autoUpdate={config.autoUpdate}
               onAutoUpdateChange={(checked) => onUpdate({ autoUpdate: checked })}
             />
+
+            <ShortcutsGroup />
           </div>
         </ScrollArea>
 

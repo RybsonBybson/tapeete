@@ -107,6 +107,7 @@ impl WallpaperController {
                         s.active_id = None;
                         let snap = s.clone();
                         drop(s);
+                        crate::tray::sync_tooltip(&app, &snap);
                         let _ = app.emit("wallpaper://status", &snap);
                     }
                 }
@@ -297,6 +298,7 @@ impl Engine {
         }
         let snapshot = s.clone();
         drop(s);
+        crate::tray::sync_tooltip(&self.app, &snapshot);
         let _ = self.app.emit("wallpaper://status", &snapshot);
     }
 

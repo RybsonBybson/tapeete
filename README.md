@@ -9,7 +9,11 @@ Lekki silnik tapet wideo dla Windows zbudowany w **Tauri v2** (Rust + React + Ty
 ## Najważniejsze cechy
 
 - **Tylko MP4** — import przez wybór pliku lub drag & drop (również wiele plików naraz).
-- **Discover (tapety z internetu)** — zakładka z paskiem wyszukiwania, filtrami jakości (All, 720p, 1080p, 2K, 4K, 8K), siatką kart z podglądem (miniatura + wideo odtwarzane po najechaniu) i licznikiem wyników. Źródła: **Mixkit**, **Coverr**, **DesktopHut** i **LiveWallpapers4Free** (wszystkie bez kluczy API); „Load more” dociąga kolejne strony Mixkit, DesktopHut i LiveWallpapers4Free. Karta pokazuje źródło, jakość (720p/1080p/2K/4K/8K), tytuł, opis i link do strony źródłowej. Przycisk **Download** pobiera plik bezpośrednio z serwera źródła, zapisuje go w bibliotece i od razu uruchamia jako tapetę na żywo; w trakcie widać postęp (%, „Setting live…”). W danej chwili trwa tylko jedno pobieranie, a pobrane kafle zmieniają przycisk na „Set live”. Uczciwie: filtr jakości pokazuje tylko warianty, które dane źródło naprawdę udostępnia (bez rekompresji) — DesktopHut ma wyłącznie podgląd 720p (pełna scena jest w `.zip` dla Wallpaper Engine), a warianty 2K/4K/8K LiveWallpapers4Free są w HEVC (H.265), więc wymagają kodeka HEVC w Windows; LiveWallpapers4Free nie ma podglądu hover.
+- **Discover (tapety z internetu)** — zakładka z paskiem wyszukiwania, filtrami jakości (All, 720p, 1080p, 2K, 4K, 8K), siatką kart z podglądem (miniatura + wideo odtwarzane po najechaniu) i licznikiem wyników. Źródła: **Mixkit**, **Coverr**, **DesktopHut** i **LiveWallpapers4Free** (wszystkie bez kluczy API); „Load more” dociąga kolejne strony Mixkit, DesktopHut i LiveWallpapers4Free. Karta pokazuje źródło, jakość (720p/1080p/2K/4K/8K), tytuł, opis i link do strony źródłowej. Przycisk **Download** pobiera plik bezpośrednio z serwera źródła, zapisuje go w bibliotece i od razu uruchamia jako tapetę na żywo; w trakcie widać postęp (%, „Setting live…”). W danej chwili trwa tylko jedno pobieranie, a pobrane kafle zmieniają przycisk na „Set live”. Ostatnie zapytanie i filtr jakości są zapamiętywane lokalnie (`localStorage`), więc po restarcie Discover wraca do ostatniego wyszukiwania; podgląd hover jest demontowany po przejściu do Library, a jeśli pobrana tapeta zniknie z biblioteki, kafelek wraca do „Download”. Uczciwie: filtr jakości pokazuje tylko warianty, które dane źródło naprawdę udostępnia (bez rekompresji) — DesktopHut ma wyłącznie podgląd 720p (pełna scena jest w `.zip` dla Wallpaper Engine), a warianty 2K/4K/8K LiveWallpapers4Free są w HEVC (H.265), więc wymagają kodeka HEVC w Windows; LiveWallpapers4Free nie ma podglądu hover.
+- **Filtr biblioteki** — gdy biblioteka ma co najmniej 6 tapet, nad siatką pojawia się pole filtrowania po tytule (skrót `/`). Licznik zmienia się na „X of Y wallpapers”, pole ma przycisk czyszczenia (oraz `Esc`), a brak trafień pokazuje czytelny pusty stan z „Clear filter”. Panel „On your desktop now” pozostaje widoczny niezależnie od filtra.
+- **Skróty klawiszowe** — `Ctrl+1` / `Ctrl+2` przełącza Library / Discover, `Ctrl+K` otwiera Discover i ustawia kursor w wyszukiwaniu, `/` fokusuje wyszukiwanie Discover lub filtr biblioteki, `Esc` czyści / opuszcza pole, a `Ctrl+,` otwiera Settings. Podpowiedzi są w tooltipach, przy polach (podpowiedź `/`) i w Settings → Shortcuts; skróty nie są aktywne podczas otwartego dialogu ani panelu ustawień.
+- **Czytelne błędy odtwarzania** — gdy wideo nie może wystartować (np. brak kodeka HEVC lub błąd Media Foundation), panel „On your desktop now” pokazuje trwały komunikat błędu (nie tylko znikający toast) z przyciskiem „Try again”.
+- **Podgląd głośności na żywo** — przesuwanie suwaka Volume przy wyłączonym „Muted” od razu zmienia głośność w działającym odtwarzaczu (komenda `preview_volume`, bez zapisu na dysk); wartość zapisuje się w `config.json` po puszczeniu suwaka.
 - **Natychmiastowy podgląd** — pierwsza klatka wideo (`t = 0`) jest wyciągana natywnie przez **Windows Media Foundation** (`IMFSourceReader` → RGB32 → JPEG ~88%) i od razu ustawiana jako statyczna tapeta Windows (`SystemParametersInfoW`), zanim wystartuje wideo.
 - **Odporność na złe pierwsze klatki** — jeśli `t = 0` jest czarne, białe lub jednolite (typowe dla fade-inu, dogrywania kodera albo pustego leadera), ekstraktor automatycznie przeskakuje do kolejnych znaczników czasu (do ~9 s, ograniczonych długością klipu) i wybiera pierwszą klatkę z realną treścią. Gdy żadna nie przejdzie progu, zostaje najlepsza znaleziona klatka, a przy całkowitym błędzie dekodowania — płaski placeholder. Bez ręcznego wybórki klatki i bez ffmpeg.
 - **Odtwarzanie za ikonami pulpitu** — bezramkowe okno (`WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`) osadzone w warstwie `WorkerW`/`Progman` przez `MFPlay` (`IMFPMediaPlayer`, sprzętowe dekodowanie przez EVR). Ikony, pasek zadań i okna działają normalnie.
@@ -18,12 +22,13 @@ Lekki silnik tapet wideo dla Windows zbudowany w **Tauri v2** (Rust + React + Ty
 - **Multi-monitor** — wybór: monitor główny, wszystkie monitory albo konkretny monitor (`monitor:\\.\DISPLAYn`).
 - **Auto-pauza** — pełny ekran/gry (`SHQueryUserNotificationState` + geometria okna na pierwszym planie), blokada sesji i wyłączony ekran (`WM_WTSSESSION_CHANGE` + `WM_POWERBROADCAST`), zasilanie z baterii (`GetSystemPowerStatus`). Po powrocie odtwarzanie wznawia się samo.
 - **Ikona aplikacji i zasobnika** — `images/icon.png` (odręczny monitor z kolorowymi plamami na białym tle, ten sam co `images/tapeete.png`) trafia do wszystkich ikon aplikacji (`src-tauri/icons/`) oraz `tray.png`; w UI `Logo.tsx` pokazuje dokładnie tę samą grafikę (titlebar, About, ekran ładowania), a favicon to `public/icon.png`. Nie ma już niebieskiego kafelka z białym glifem.
-- **Zachowanie w tle** — zamknięcie okna (X) ukrywa je do zasobnika i nie zatrzymuje tapety; odtwarzanie działa dalej w natywnym wątku, a auto-pauza nadal obowiązuje. Lewy klik na ikonę w trayu przywraca okno, menu tray daje Open, Pause/Resume, Next wallpaper, Settings oraz Quit — dopiero Quit kończy wątek odtwarzania i zamyka proces.
+- **Zachowanie w tle** — zamknięcie okna (X) ukrywa je do zasobnika i nie zatrzymuje tapety; odtwarzanie działa dalej w natywnym wątku, a auto-pauza nadal obowiązuje. Lewy klik na ikonę w trayu przywraca okno, menu tray daje Open, Pause/Resume, Next wallpaper, Settings oraz Quit — dopiero Quit kończy wątek odtwarzania i zamyka proces. Tooltip ikony w trayu pokazuje stan: `tapeete · idle`, `tapeete · live`, `tapeete · paused` lub np. `tapeete · paused (fullscreen app)`.
 - **Autostart i start ukryty** — przez `tauri-plugin-autostart` (wpis w rejestrze Windows) oraz opcję „Start in tray”.
 - **Jeden egzemplarz aplikacji** — `tauri-plugin-single-instance`.
 - **Zero bloatu** — biblioteka w UI używa wyłącznie statycznych miniatur `preview.jpg` (`loading="lazy"`, `decoding="async"`), nigdy znacznika `<video>`. Jedyny wyjątek to podgląd na hover w zakładce Discover (jeden `<video>` naraz, tylko dla kafelka pod kursorem, z fallbackiem do miniatury).
 - **Wygląd** — odręczny styl spójny z logo `images/tapeete.png` (monitor narysowany grubą kreską), płaskie kolory bez gradientów: baza `#0F1013`, powierzchnie `#17181D`, obramowania `#2A2C34`, kobalt `#4276C4`, zieleń `#289443`, magenta `#B5348E`, rdza `#C45C43`; ikony **OreoUI Doodle Icons** (MIT) + kilka własnych stroke'ów w tym samym stylu (pause, battery, volume, volume-x, restore).
-- **Minimalistyczne ustawienia** — cztery zwarte sekcje (Playback, Display, Auto-pause, Startup) plus krótka notka „w tle” i sekcja Updates: krótkie etykiety, przełączniki i pigułki zamiast rozbudowanych opisów; wszystko zapisuje się natychmiast.
+- **Minimalistyczne ustawienia** — cztery zwarte sekcje (Playback, Display, Auto-pause, Startup) plus krótka notka „w tle” oraz sekcje Updates i Shortcuts (ściągawka skrótów klawiszowych): krótkie etykiety, przełączniki i pigułki zamiast rozbudowanych opisów; wszystko zapisuje się natychmiast.
+- **Dostępność** — widoczne obramowania fokusa (`focus-visible`), `aria-pressed` na filtrach jakości, `aria-live` na licznikach, ukryte komunikaty dla czytników ekranu przy filtrowaniu biblioteki; przy `prefers-reduced-motion: reduce` animacje i przejścia są wyłączane.
 
 ---
 
@@ -84,6 +89,18 @@ Zamknięcie okna nie zwalnia procesu WebView2 — okno jest tylko ukryte, więc 
 | Zasilanie z baterii | `GetSystemPowerStatus` + `GUID_ACDC_POWER_SOURCE` | pauza (opcja `pauseOnBattery`, domyślnie wyłączona) |
 | Pauza ręczna | przycisk Pause / tray | `userPaused`, wznawiana ręcznie |
 
+### Skróty klawiszowe
+
+| Skrót | Działanie |
+| --- | --- |
+| `Ctrl+1` / `Ctrl+2` | przełączenie Library / Discover |
+| `Ctrl+K` | otwiera Discover i ustawia kursor w polu wyszukiwania (zaznacza dotychczasowe zapytanie) |
+| `/` | w Discover fokusuje wyszukiwanie; w Library (gdy widoczne jest pole filtra) fokusuje filtr biblioteki |
+| `Esc` | w polu wyszukiwania / filtra czyści tekst, a gdy jest pusty, zdejmuje fokus |
+| `Ctrl+,` | otwiera Settings |
+
+Skróty nie przechwytują zwykłego pisania (poza `Ctrl+1/2`, `Ctrl+K`, `Ctrl+,`) i są nieaktywne, gdy otwarty jest dialog lub panel ustawień. Pola wyszukiwania pokazują podpowiedź `/` po prawej stronie, dopóki nie mają fokusu.
+
 ### Pliki danych
 
 ```
@@ -96,6 +113,8 @@ Zamknięcie okna nie zwalnia procesu WebView2 — okno jest tylko ukryte, więc 
 │     └─ meta.json
 └─ tmp\                         # tylko w czasie pobierania z Discover, czyszczone po imporcie i przy starcie
 ```
+
+Ostatnie wyszukiwanie Discover (`query` + `quality`) jest zapisywane wyłącznie lokalnie w `localStorage` WebView2 pod kluczem `tapeete.discover.lastSearch` — nie jest częścią `config.json` ani nie jest nigdzie wysyłane. Pusty wpis (popularne picks + filtr All) usuwa klucz.
 
 Domyślna konfiguracja (`config.json`): `fps: 60`, `muted: true`, `volume: 60`, `monitor: "primary"`, `pauseOnFullscreen: true`, `pauseOnLock: true`, `pauseOnBattery: false`, `autostart: false`, `startMinimized: false`, `autoUpdate: true`, `lastWallpaper: null`.
 
@@ -134,7 +153,7 @@ tapeete/
 ├─ public/
 │  └─ icon.png                      # favicon (ta sama grafika co ikona aplikacji)
 ├─ src/
-│  ├─ App.tsx                       # stan, import, drag&drop, zdarzenia, auto-update, dialogi
+│  ├─ App.tsx                       # stan, import, drag&drop, zdarzenia, skróty klawiszowe, auto-update, dialogi
 │  ├─ main.tsx                      # root + UpdateProvider
 │  ├─ index.css                     # tokeny, płaskie tło, scrollbar
 │  ├─ assets/
@@ -148,13 +167,13 @@ tapeete/
 │     ├─ Doodle.tsx                 # Icon: OreoUI DoodleIcon + własne stroke'i
 │     ├─ Logo.tsx                   # prawdziwa ikona aplikacji (src/assets/app-icon.png)
 │     ├─ UpdateProvider.tsx         # kontekst auto-update dla topbaru, Settings i About
-│     ├─ Titlebar.tsx               # pasek tytułu + nawigacja Library/Discover + status pills + update + okno
+│     ├─ Titlebar.tsx               # pasek tytułu + nawigacja Library/Discover (tooltipy skrótów) + status pills + update + okno
 │     ├─ Hero.tsx                   # empty-state z CTA „Import MP4” i „Discover wallpapers”
 │     ├─ FeatureCards.tsx           # 3 karty cech
-│     ├─ LibraryGrid.tsx            # nagłówek biblioteki + panel „On your desktop now”
+│     ├─ LibraryGrid.tsx            # nagłówek biblioteki, filtr tytułów (6+ tapet), licznik, panel „On your desktop now” z błędem i „Try again”
 │     ├─ WallpaperCard.tsx          # kafel z preview.jpg (bez <video>)
-│     ├─ DiscoverView.tsx           # wyszukiwanie, filtry jakości, siatka wyników, podgląd hover, pobieranie + %
-│     ├─ SettingsSheet.tsx          # panel ustawień (Radix Sheet + sekcja Updates)
+│     ├─ DiscoverView.tsx           # wyszukiwanie z zapamiętanym zapytaniem/filtrem, filtry jakości, siatka wyników, podgląd hover, pobieranie + %, skróty
+│     ├─ SettingsSheet.tsx          # panel ustawień (Radix Sheet) + sekcje Updates i Shortcuts
 │     ├─ AboutDialog.tsx            # okno About + status/check update
 │     ├─ DeleteDialog.tsx           # potwierdzenie usunięcia
 │     ├─ Footer.tsx                 # wersja + „No accounts • Zero telemetry”
@@ -180,10 +199,10 @@ tapeete/
 │     ├─ desktop.rs                 # SPI_SETDESKWALLPAPER
 │     ├─ wallpaper.rs               # wątek MFPlay, WorkerW, pętla, pauzy, status events
 │     ├─ watcher.rs                 # WTS, power broadcast, timer 1200 ms (fullscreen/battery)
-│     ├─ tray.rs                    # ikona w zasobniku + menu
+│     ├─ tray.rs                    # ikona w zasobniku + menu + tooltip ze stanem odtwarzania
 │     ├─ actions.rs                 # apply_id / import_file / import_file_named / apply_next
 │     ├─ discover.rs                # Discover: parsery Mixkit/Coverr/DesktopHut/LiveWallpapers4Free, wyszukiwanie, pobieranie z walidacją, otwieranie źródła
-│     └─ commands.rs                # komendy Tauri (get_library, import_mp4, search_wallpapers, ...)
+│     └─ commands.rs                # komendy Tauri (get_library, import_mp4, preview_volume, search_wallpapers, ...)
 ├─ index.html
 ├─ package.json / pnpm-lock.yaml / package-lock.json
 ├─ tailwind.config.js
@@ -196,7 +215,7 @@ tapeete/
 
 ### Komendy Tauri (Rust ↔ UI)
 
-`get_library`, `import_mp4(path, apply)`, `remove_wallpaper(id)`, `apply_wallpaper(id)`, `stop_wallpaper`, `pause_wallpaper`, `resume_wallpaper`, `toggle_wallpaper`, `apply_next`, `get_config`, `update_config(config)`, `get_status`, `get_app_info`, `list_monitors`, `open_library_folder`, `search_wallpapers(query, page)`, `download_wallpaper(id, url, title)`, `open_source_url(url)`.
+`get_library`, `import_mp4(path, apply)`, `remove_wallpaper(id)`, `apply_wallpaper(id)`, `stop_wallpaper`, `pause_wallpaper`, `resume_wallpaper`, `toggle_wallpaper`, `apply_next`, `get_config`, `update_config(config)`, `preview_volume(volume)`, `get_status`, `get_app_info`, `list_monitors`, `open_library_folder`, `search_wallpapers(query, page, quality)`, `download_wallpaper(id, url, title)`, `open_source_url(url)`.
 
 Zdarzenia backend → frontend: `wallpaper://status` (pełny `WallpaperStatus`), `ui://open-settings` (kliknięcie „Settings” w trayu) oraz `discover://download` (`{ id, phase: "downloading" | "importing", received, total }`).
 
@@ -207,7 +226,7 @@ Aplikacja nie ma kont, analityki ani telemetrii. Ruch sieciowy wykonuje wyłącz
 - **Discover** — pobranie stron wyszukiwania (Mixkit, Coverr, DesktopHut, LiveWallpapers4Free), miniaturek i podglądów w WebView, otwarcie strony źródłowej w przeglądarce (nie w aplikacji); dopiero kliknięcie **Download** pobiera plik MP4 z serwera źródła (z nagłówkami `Referer`/`User-Agent` przeglądarki, tak jak zwykła przeglądarka; dla DesktopHut dodatkowo odczyt strony klipu w celu znalezienia `-player.mp4`).
 - **Auto-update** (gdy `autoUpdate` jest włączone) — sprawdzenie `latest.json` i pobranie instalatora z GitHub Releases; można wyłączyć w Settings.
 
-Poza tym aplikacja działa w pełni offline. Stopka mówi „No accounts • Zero telemetry”, a nie „Offline”.
+Poza tym aplikacja działa w pełni offline. Stopka mówi „No accounts • Zero telemetry”, a nie „Offline”. Ostatnie wyszukiwanie Discover i filtr jakości trafiają tylko do lokalnego `localStorage` WebView2 i nigdy nie są wysyłane.
 
 ---
 
@@ -286,14 +305,18 @@ Krótka lista rzeczy do sprawdzenia po `npm run tauri dev` / na zainstalowanym `
 - [ ] **Pętla** — po zakończeniu klipu wideo startuje ponownie od początku (bez zatrzymania na czarnym tle).
 - [ ] **Pauza ręczna** — Pause/Resume w panelu „On your desktop now” i w trayu; status w topbarze: `Live` / `Paused by you`.
 - [ ] **Auto-pauza** — uruchom grę/wideo pełnoekranowe → status `Paused · Fullscreen app`; wyjdź → `Live`. Zablokuj sesję (`Win+L`) → pauza; odblokuj → powrót. Wyłącz/wygasz ekran → pauza. Włącz „Pause on battery”, odłącz zasilanie → `Paused · On battery`.
-- [ ] **Mute / Volume** — domyślnie wyciszone; po wyłączeniu „Muted” suwak głośności działa natychmiast, a wartość zapisuje się w `config.json`.
+- [ ] **Mute / Volume** — domyślnie wyciszone; po wyłączeniu „Muted” suwak głośności zmienia głośność na żywo już w trakcie przesuwania (`preview_volume`), a wartość zapisuje się w `config.json` po puszczeniu suwaka. W trayu tooltip pokazuje stan (`tapeete · live`, `tapeete · paused (…)`, `tapeete · idle`).
+- [ ] **Skróty klawiszowe** — `Ctrl+1`/`Ctrl+2` przełącza Library/Discover, `Ctrl+K` (także z Library i z pola filtra) otwiera Discover i zaznacza tekst w wyszukiwaniu, `/` fokusuje wyszukiwanie Discover albo filtr biblioteki (gdy jest widoczny), `Esc` czyści tekst w polu (puste pole traci fokus), `Ctrl+,` otwiera Settings. Skróty nie działają, gdy otwarty jest Settings/About/Delete; w Settings → Shortcuts widać ściągawkę.
+- [ ] **Filtr biblioteki** — przy 6+ tapetach pojawia się pole „Filter your library by title…”. Wpisywanie zawęża kafle po tytule, licznik pokazuje „X of Y wallpapers”, `Esc` lub „×” czyści filtr, brak trafień daje komunikat z „Clear filter”, a panel „On your desktop now” pozostaje widoczny. Po usunięciu tapet poniżej progu filtra pole znika i filtr się resetuje.
+- [ ] **Błąd odtwarzania** — przy nieobsługiwanym kodeku lub błędzie startu w panelu „On your desktop now” zostaje trwały czerwony komunikat z treścią błędu i przyciskiem „Try again” (ponawia ustawienie aktywnej tapety); po udanym restarcie komunikat znika.
 - [ ] **FPS** — wybór 24/30/60 zapisuje się w `config.json` i jest widoczny w statusie/UI (pamiętaj o zastrzeżeniu o braku twardego limitu klatek opisanym wyżej).
 - [ ] **Tray / praca w tle** — zamknięcie okna chowa je do zasobnika (okno zostaje ukryte, aplikacja dalej gra i reaguje na auto-pauzę); menu: Open, Pause/Resume, Next wallpaper, Settings (otwiera okno + panel ustawień), Quit (kończy wątek odtwarzania i proces — tapeta przestaje grać). Lewy klik na ikonę przywraca okno. Ikona w trayu i w pasku zadań to odręczny monitor z logo, a nie niebieski kafelek.
 - [ ] **Autostart** — włączenie „Launch at sign-in” dodaje wpis w rejestrze (`HKCU\...\Run`), wyłączenie go usuwa; „Start minimized to tray” powoduje start bez pokazywania okna.
 - [ ] **Wznowienie ostatniej tapety** — po restarcie aplikacja wznawia `lastWallpaper` (status `Live`).
 - [ ] **Usuwanie** — kosz na kaflu: dialog potwierdzenia → katalog `<uuid>` znika z `%APPDATA%\com.tapeete.wallpaper\library`, a jeśli usunięto aktywną tapetę, startuje następna z biblioteki; po usunięciu ostatniej wraca empty-state Hero.
 - [ ] **Zasoby** — w Menedżerze zadań: brak procesu ffmpeg, niskie użycie CPU przy odtwarzaniu 1080p (zależne od dekodera sprzętowego), pamięć aplikacji w rozsądnych granicach (WebView2 utrzymuje współdzielony proces runtime). Po zamknięciu okna do trayu okno jest ukryte (nie zamknięte), a wideo gra dalej w wątku natywnym.
-- [ ] **Discover — wyniki i podgląd** — zakładka Discover w pasku tytułu ładuje od razu popularne klipy („abstract”), wpisanie np. `neon city` i Enter pokazuje mieszane wyniki Mixkit + Coverr + DesktopHut + LiveWallpapers4Free; najechanie na kafelek odtwarza podgląd wideo (Mixkit/Coverr/DesktopHut), a gdy podgląd się nie wczyta lub go nie ma (LiveWallpapers4Free), zostaje miniatura. „Load more” dokłada kolejne strony (na końcu „That's everything for this search.”). Sprawdź filtry jakości: **All** (domyślne warianty źródeł), **720p** (Mixkit + Coverr + DesktopHut), **1080p** (Mixkit + Coverr + LiveWallpapers4Free HD), **2K/4K/8K** (tylko LiveWallpapers4Free HEVC) — przełączenie filtra od razu powtarza wyszukiwanie od strony 1, a „Load more” i licznik w nagłówku uwzględniają aktywny filtr.
+- [ ] **Discover — wyniki i podgląd** — zakładka Discover w pasku tytułu ładuje od razu popularne klipy („abstract”), wpisanie np. `neon city` i Enter pokazuje mieszane wyniki Mixkit + Coverr + DesktopHut + LiveWallpapers4Free; najechanie na kafelek odtwarza podgląd wideo (Mixkit/Coverr/DesktopHut), a gdy podgląd się nie wczyta lub go nie ma (LiveWallpapers4Free), zostaje miniatura. Po przejściu do Library podgląd hover jest demontowany (żadne `<video>` nie gra w tle). „Load more” dokłada kolejne strony (na końcu „That's everything for this search.”). Sprawdź filtry jakości: **All** (domyślne warianty źródeł), **720p** (Mixkit + Coverr + DesktopHut), **1080p** (Mixkit + Coverr + LiveWallpapers4Free HD), **2K/4K/8K** (tylko LiveWallpapers4Free HEVC) — przełączenie filtra od razu powtarza wyszukiwanie od strony 1, a „Load more” i licznik w nagłówku uwzględniają aktywny filtr. Kliknięcie aktywnego filtra nie powtarza zbędnie żądania.
+- [ ] **Discover — zapamiętane wyszukiwanie** — po wyszukaniu np. `rain` z filtrem `1080p` i restarcie aplikacji Discover wraca do tych wyników (pole i aktywny filtr są odtworzone); „Show popular picks” albo wyszukanie z pustym zapytaniem i filtrem All wraca do domyślnych popularnych picks i usuwa wpis `tapeete.discover.lastSearch` z `localStorage`. Jeśli tapeta pobrana z Discover zostanie usunięta z biblioteki, kafelek wraca z „Set live” do „Download”.
 - [ ] **Discover — pobieranie i live** — kliknięcie **Download** pokazuje postęp %, potem „Setting live…”, tapeta od razu się zmienia i gra; biblioteka (po przełączeniu na Library) zawiera nowy klip z tytułem z karty, miniaturą i `meta.json`. Sprawdź po jednym klipie z każdego źródła: Mixkit (720p w All/720p oraz 1080p w filtrze 1080p), Coverr (1080p w All/1080p, 720p w filtrze 720p), DesktopHut (strona klipu rozwiązywana do `-player.mp4`, 720p) i LiveWallpapers4Free (1080p z `/download/<id>/` wymaga `Referer`; 4K HEVC tylko z filtrem 4K i kodekiem HEVC w Windows). W trakcie pobrania przyciski pozostałych kart są zablokowane; kafelek pobrany zmienia przycisk na „Set live” i pozwala ponownie go ustawić.
 - [ ] **Discover — źródło i błędy** — ikona „external link” otwiera stronę klipu w przeglądarce (tylko `mixkit.co`/`coverr.co`/`desktophut.com`/`livewallpapers4free.com`); przy braku sieci pojawia się czytelny błąd z „Try again”, a puste wyniki mają „Show popular picks” i podpowiedź zależną od filtra. Sprawdź, że nieudane/niepoprawne pliki nie trafiają do biblioteki, a katalog `%APPDATA%\com.tapeete.wallpaper\tmp` jest pusty po zakończeniu.
 - [ ] **Testy parserów i build** — `cargo test --manifest-path src-tauri\Cargo.toml` (testy `discover::tests::*`), `cargo check`, `npm run build` przechodzą.

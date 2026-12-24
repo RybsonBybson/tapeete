@@ -74,6 +74,12 @@ export function applyNext(): Promise<WallpaperStatus> {
   return invoke<WallpaperStatus>("apply_next");
 }
 
+/** Audible volume preview while the slider is dragged (not persisted). */
+export function previewVolume(volume: number): Promise<void> {
+  requireTauri();
+  return invoke<void>("preview_volume", { volume });
+}
+
 /* ------------------------------------------------------------------ */
 /*  Discover (online MP4 wallpapers)                                   */
 /* ------------------------------------------------------------------ */

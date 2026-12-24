@@ -150,6 +150,25 @@ pub async fn update_config(app: AppHandle, mut config: AppConfig) -> Result<AppC
     Ok(config)
 }
 
+/// Applies a volume change to the running player right away without touching
+/// config.json, so dragging the Settings slider gives audible feedback. The
+/// final value is still persisted through `update_config` on release.
+#[tauri::command]
+pub async fn preview_volume(app: AppHandle, volume: f32) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let (fps, muted) = {
+        let cfg = state
+            .config
+            .lock()
+            .map_err(|_| "Configuration lock poisoned".to_string())?;
+        (cfg.fps, cfg.muted)
+    };
+    state
+        .controller
+        .update_options(fps, muted, volume.clamp(0.0, 100.0))
+        .map(|_| ())
+}
+
 #[tauri::command]
 pub async fn get_status(app: AppHandle) -> Result<WallpaperStatus, String> {
     Ok(app.state::<AppState>().controller.status())

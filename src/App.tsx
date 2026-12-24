@@ -1,6 +1,6 @@
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AboutDialog } from "@/components/AboutDialog";
 import { DeleteDialog } from "@/components/DeleteDialog";
 import { DiscoverView } from "@/components/DiscoverView";
@@ -25,7 +25,7 @@ import {
   type WallpaperItem,
   type WallpaperStatus,
 } from "@/lib/types";
-import { isMp4Path, targetDisplayName } from "@/lib/utils";
+import { isMp4Path, LIBRARY_FILTER_MIN, targetDisplayName } from "@/lib/utils";
 
 function baseName(path: string): string {
   const parts = path.split(/[\\/]/);
@@ -48,6 +48,8 @@ export default function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [view, setView] = useState<AppView>("library");
+  const [searchFocusNonce, setSearchFocusNonce] = useState(0);
+  const [libraryFocusNonce, setLibraryFocusNonce] = useState(0);
 
   const configRef = useRef<AppConfig | null>(null);
   const libraryRef = useRef<WallpaperItem[]>([]);
@@ -198,6 +200,10 @@ export default function App() {
       const current = configRef.current;
       if (!current) return;
       setConfig({ ...current, volume });
+      // Audible feedback while dragging; the committed value is saved on release.
+      if (api.isTauriRuntime()) {
+        void api.previewVolume(volume).catch(() => {});
+      }
     },
     [setConfig]
   );
@@ -330,6 +336,68 @@ export default function App() {
   }, [runImport]);
 
   /* ------------------------------------------------------------------ */
+  /*  Keyboard shortcuts: Ctrl+1/2 views, Ctrl+K Discover search, `/`    */
+  /*  contextual search/filter, Ctrl+, settings. `/` ignores text        */
+  /*  fields; every shortcut pauses while a dialog/sheet is open.        */
+  /* ------------------------------------------------------------------ */
+  useEffect(() => {
+    const isEditable = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      if (target.isContentEditable) return true;
+      return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
+    };
+    const hasOpenModal = () =>
+      document.querySelector(
+        '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]'
+      ) !== null;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || hasOpenModal()) return;
+      const key = event.key.toLowerCase();
+
+      if (event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
+        if (key === "1") {
+          event.preventDefault();
+          setView("library");
+          return;
+        }
+        if (key === "2") {
+          event.preventDefault();
+          setView("discover");
+          return;
+        }
+        if (key === "k") {
+          event.preventDefault();
+          setView("discover");
+          setSearchFocusNonce((nonce) => nonce + 1);
+          return;
+        }
+        if (event.code === "Comma" || key === ",") {
+          event.preventDefault();
+          setSettingsOpen(true);
+        }
+        return;
+      }
+
+      if (event.ctrlKey || event.altKey || event.metaKey) return;
+      if (isEditable(event.target)) return;
+
+      if (key === "/") {
+        if (view === "discover") {
+          event.preventDefault();
+          setSearchFocusNonce((nonce) => nonce + 1);
+        } else if (ready && libraryRef.current.length >= LIBRARY_FILTER_MIN) {
+          event.preventDefault();
+          setLibraryFocusNonce((nonce) => nonce + 1);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [view, ready]);
+
+  /* ------------------------------------------------------------------ */
   /*  Library actions                                                    */
   /* ------------------------------------------------------------------ */
   const handleApply = useCallback(async (id: string) => {
@@ -441,6 +509,7 @@ export default function App() {
 
   const effectiveConfig = config ?? DEFAULT_CONFIG;
   const version = appInfo?.version ?? "0.1.0";
+  const libraryIds = useMemo(() => new Set(library.map((item) => item.id)), [library]);
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden bg-base text-ink">
@@ -488,6 +557,7 @@ export default function App() {
               monitors={monitors}
               importing={importing}
               applyingId={applyingId}
+              filterFocusNonce={libraryFocusNonce}
               onImport={handleImportClick}
               onOpenFolder={handleOpenFolder}
               onApply={handleApply}
@@ -506,6 +576,8 @@ export default function App() {
           <div className="mx-auto w-full max-w-6xl px-8 py-10">
             <DiscoverView
               active={ready && view === "discover"}
+              focusSearchNonce={searchFocusNonce}
+              libraryIds={libraryIds}
               onDownloaded={handleDiscoverDownloaded}
               onApplyExisting={handleApply}
             />

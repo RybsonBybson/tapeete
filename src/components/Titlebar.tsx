@@ -16,9 +16,9 @@ interface TitlebarProps {
   onOpenAbout: () => void;
 }
 
-const NAV_ITEMS: { value: AppView; label: string; icon: string }[] = [
-  { value: "library", label: "Library", icon: "library" },
-  { value: "discover", label: "Discover", icon: "globe" },
+const NAV_ITEMS: { value: AppView; label: string; icon: string; shortcut: string }[] = [
+  { value: "library", label: "Library", icon: "library", shortcut: "Ctrl+1" },
+  { value: "discover", label: "Discover", icon: "globe", shortcut: "Ctrl+2" },
 ];
 
 function StatusPills({ status, monitors }: { status: WallpaperStatus; monitors: MonitorInfo[] }) {
@@ -214,6 +214,8 @@ export function Titlebar({
               key={item.value}
               type="button"
               aria-current={selected ? "page" : undefined}
+              aria-keyshortcuts={item.value === "library" ? "Control+1" : "Control+2"}
+              title={`${item.label} (${item.shortcut})`}
               onClick={() => onViewChange(item.value)}
               className={cn(
                 "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cobalt/70",
@@ -254,7 +256,8 @@ export function Titlebar({
         <button
           type="button"
           aria-label="Open settings"
-          title="Settings"
+          aria-keyshortcuts="Control+,"
+          title="Settings (Ctrl+,)"
           onClick={onOpenSettings}
           className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-cobalt/70"
         >

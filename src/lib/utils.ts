@@ -117,3 +117,6 @@ export function targetDisplayName(
 export function isMp4Path(path: string): boolean {
   return path.toLowerCase().endsWith(".mp4");
 }
+
+/** Show the library title filter once the collection grows past a few entries. */
+export const LIBRARY_FILTER_MIN = 6;
