@@ -9,12 +9,30 @@ import { cn } from "@/lib/utils";
 
 const QUALITY_OPTIONS = [
   { value: "", label: "All", title: "Each source's default pick" },
-  { value: "720p", label: "720p", title: "Mixkit, Coverr and DesktopHut preview" },
-  { value: "1080p", label: "1080p", title: "Mixkit, Coverr and LiveWallpapers4Free HD" },
-  { value: "2K", label: "2K", title: "LiveWallpapers4Free 2K (HEVC)" },
-  { value: "4K", label: "4K", title: "LiveWallpapers4Free 4K (HEVC)" },
+  { value: "720p", label: "720p", title: "Mixkit, Coverr, DesktopHut preview and NASA" },
+  {
+    value: "1080p",
+    label: "1080p",
+    title: "Mixkit, Coverr, LiveWallpapers4Free, MoeWalls, WallpaperWaifu, MotionBGs, Vidsplay, Cutestock, NASA",
+  },
+  { value: "2K", label: "2K", title: "LiveWallpapers4Free (HEVC) and WallpaperWaifu" },
+  { value: "4K", label: "4K", title: "LiveWallpapers4Free (HEVC), MoeWalls, WallpaperWaifu and MotionBGs" },
   { value: "8K", label: "8K", title: "LiveWallpapers4Free 8K (HEVC)" },
 ] as const;
+
+const SOURCE_DOT: Record<string, string> = {
+  Mixkit: "bg-emerald",
+  Coverr: "bg-cobalt",
+  DesktopHut: "bg-amber",
+  LiveWallpapers4Free: "bg-coral",
+  MoeWalls: "bg-emerald",
+  WallpaperWaifu: "bg-cobalt",
+  MotionBGs: "bg-amber",
+  Vidsplay: "bg-coral",
+  "Cutestock Footage": "bg-emerald",
+  "ISO Republic": "bg-cobalt",
+  NASA: "bg-amber",
+};
 
 const MAX_PAGE = 16;
 
@@ -303,8 +321,9 @@ export function DiscoverView({
           </Badge>
         </div>
         <p className="mt-2 max-w-2xl text-sm text-ink-muted">
-          Search free clips from Mixkit, Coverr, DesktopHut and LiveWallpapers4Free. Download one and
-          it starts playing on your desktop right away.
+          Search free clips from 11 sources: Mixkit, Coverr, DesktopHut, LiveWallpapers4Free,
+          MoeWalls, WallpaperWaifu, MotionBGs, Vidsplay, Cutestock Footage, ISO Republic and NASA.
+          Download one and it starts playing on your desktop right away.
         </p>
       </div>
 
@@ -457,7 +476,7 @@ export function DiscoverView({
             </p>
             <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-faint">
               <Icon name="videocam" size={13} />
-              4 sources · hover a tile for a preview
+              11 sources · hover a tile for a preview
             </span>
           </div>
 
@@ -523,10 +542,11 @@ export function DiscoverView({
       <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-[11px] text-ink-faint">
         <span className="inline-flex items-center gap-2">
           <Icon name="shield-check" size={13} />
-          Clips come from Mixkit, Coverr, DesktopHut and LiveWallpapers4Free. Filters only show
-          qualities each source offers: 720p/1080p from Mixkit and Coverr, 720p previews from
-          DesktopHut, and 1080p–8K from LiveWallpapers4Free (2K and up are HEVC). Downloads stay in
-          your local library.
+          Clips come from Mixkit, Coverr, DesktopHut, LiveWallpapers4Free, MoeWalls, WallpaperWaifu,
+          MotionBGs, Vidsplay, Cutestock Footage, ISO Republic and NASA. Filters only show qualities
+          each source really offers: native MP4 variants from 720p to 4K, 1080p–8K from
+          LiveWallpapers4Free (2K and up are HEVC), and 720p/1080p NASA renditions. Downloads stay
+          in your local library.
         </span>
         <span>Check each source&apos;s license before commercial use.</span>
       </p>
@@ -626,13 +646,7 @@ function DiscoverCard({
             <span
               className={cn(
                 "h-1.5 w-1.5 rounded-full",
-                item.source === "Mixkit"
-                  ? "bg-emerald"
-                  : item.source === "Coverr"
-                    ? "bg-cobalt"
-                    : item.source === "DesktopHut"
-                      ? "bg-amber"
-                      : "bg-coral"
+                SOURCE_DOT[item.source] ?? "bg-coral"
               )}
             />
             {item.source}
